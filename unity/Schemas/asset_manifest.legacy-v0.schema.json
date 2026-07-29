@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:hunyuan3d:unity-consumer:asset-manifest:legacy-v0",
+  "title": "Legacy Unity consumer asset manifest v0",
+  "description": "Compatibility snapshot retained only for migration. New manifests must use MCP asset_manifest v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "asset_id", "source", "coordinate_system", "unity", "materials", "animations"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "asset_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["glb", "sha256"],
+      "properties": {
+        "glb": { "type": "string", "minLength": 1, "pattern": "\\.glb$" },
+        "sha256": { "type": "string", "pattern": "^sha256:[A-Fa-f0-9]{64}$" }
+      }
+    },
+    "coordinate_system": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unit", "forward", "up"],
+      "properties": {
+        "unit": { "const": "meter" },
+        "forward": { "enum": ["+X", "+Y", "+Z", "-X", "-Y", "-Z"] },
+        "up": { "enum": ["+X", "+Y", "+Z", "-X", "-Y", "-Z"] }
+      }
+    },
+    "unity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_path", "prefab_path", "material_policy", "collider", "animator_controller_path"],
+      "properties": {
+        "model_path": { "type": "string", "pattern": "^Assets/" },
+        "prefab_path": { "type": "string", "pattern": "^Assets/" },
+        "material_policy": { "enum": ["manifest_or_default", "preserve", "replace"] },
+        "collider": { "enum": ["none", "box", "mesh"] },
+        "animator_controller_path": { "type": "string" }
+      }
+    },
+    "materials": { "type": "array" },
+    "animations": { "type": "array" }
+  }
+}

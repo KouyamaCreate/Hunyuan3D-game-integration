@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0.0",
+  "project": "Hunyuan3D-game-threejs",
+  "coordinate_system": { "forward": "-Z", "up": "+Y" },
+  "unit": "meter",
+  "source": "Hunyuan3D-workspace",
+  "assets": [
+    {
+      "id": "hero",
+      "label": "Player / sample GLB",
+      "kind": "character",
+      "format": "glb",
+      "uri": "https://threejs.org/examples/models/gltf/RobotExpressive/RobotExpressive.glb",
+      "expected": { "requiresPBR": true, "requiresTextures": true, "requiresSkeleton": true, "requiresAnimations": ["Idle", "Walk"], "minHeight": 0.1, "maxHeight": 10 }
+    },
+    { "id": "enemy", "label": "Enemy scout", "kind": "enemy", "source": "procedural", "format": "runtime-preview" },
+    { "id": "signal-console", "label": "Signal console", "kind": "prop", "source": "procedural", "format": "runtime-preview" },
+    { "id": "crate", "label": "Cargo crate", "kind": "prop", "source": "procedural", "format": "runtime-preview" },
+    { "id": "barrel", "label": "Fuel barrel", "kind": "prop", "source": "procedural", "format": "runtime-preview" },
+    { "id": "light-rig", "label": "Light rig", "kind": "prop", "source": "procedural", "format": "runtime-preview" },
+    { "id": "room-01", "label": "Validation bay", "kind": "room", "source": "procedural", "format": "runtime-preview" }
+  ]
+}

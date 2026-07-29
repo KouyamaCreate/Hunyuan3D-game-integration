@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0.0",
+  "asset_id": "crate",
+  "revision": 1,
+  "category": "prop",
+  "stage": "game_imported",
+  "source": { "models": [{ "name": "procedural preview" }] },
+  "coordinate_system": { "unit": "meter", "forward": "-Z", "up": "+Y" },
+  "artifacts": [{ "id": "crate-render-mesh", "kind": "mesh", "role": "render_mesh", "path": "generated/props/crate.glb", "media_type": "model/gltf-binary" }],
+  "consumer_overrides": { "threejs": { "label": "Cargo crate", "source": "procedural", "fallback": "procedural" } }
+}

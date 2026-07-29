@@ -1,0 +1,64 @@
+{
+  "schema_version": "1.0.0",
+  "asset_id": "hero",
+  "revision": 1,
+  "category": "character",
+  "stage": "game_imported",
+  "source": {
+    "models": [
+      {
+        "name": "Three.js RobotExpressive sample",
+        "provider": "threejs.org"
+      }
+    ],
+    "licenses": [
+      {
+        "note": "Review upstream sample asset notice before production use"
+      }
+    ]
+  },
+  "coordinate_system": {
+    "unit": "meter",
+    "forward": "-Z",
+    "up": "+Y"
+  },
+  "artifacts": [
+    {
+      "id": "hero-render-mesh",
+      "kind": "mesh",
+      "role": "render_mesh",
+      "path": "samples/RobotExpressive/RobotExpressive.glb",
+      "media_type": "model/gltf-binary"
+    }
+  ],
+  "materials": {
+    "pbr": true
+  },
+  "rigging": {
+    "skeleton": "humanoid",
+    "animations": ["Idle", "Walk"]
+  },
+  "qa": {
+    "requires_pbr": true,
+    "requires_textures": true,
+    "requires_skeleton": true
+  },
+  "consumer_overrides": {
+    "threejs": {
+      "label": "Player / sample GLB",
+      "source": "glb",
+      "uri": "https://threejs.org/examples/models/gltf/RobotExpressive/RobotExpressive.glb",
+      "display_height": 1.72,
+      "spawn": [-2.4, 0, 1.2],
+      "expected": {
+        "requiresPBR": true,
+        "requiresTextures": true,
+        "requiresSkeleton": true,
+        "requiresAnimations": ["Idle", "Walk"],
+        "minHeight": 0.1,
+        "maxHeight": 10
+      },
+      "fallback": "procedural"
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0.0",
+  "asset_id": "shared_integration_fixture",
+  "revision": 1,
+  "category": "character",
+  "stage": "game_imported",
+  "source": {
+    "prompt": "A shared cross-consumer integration fixture",
+    "reference_artifact_ids": ["reference_front"],
+    "models": [{"name": "fixture-model-v1"}],
+    "licenses": []
+  },
+  "coordinate_system": {
+    "unit": "meter",
+    "forward": "-Z",
+    "up": "+Y"
+  },
+  "artifacts": [
+    {
+      "id": "shared-render-mesh",
+      "kind": "mesh",
+      "role": "render_mesh",
+      "path": "assets/shared_integration_fixture/processed/shared_integration_fixture.glb",
+      "media_type": "model/gltf-binary",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  ],
+  "materials": {
+    "pbr": true
+  },
+  "rigging": {
+    "skeleton": "humanoid",
+    "animations": ["Idle"]
+  },
+  "qa": {
+    "requires_pbr": true,
+    "requires_textures": true,
+    "requires_skeleton": true
+  },
+  "consumer_overrides": {
+    "threejs": {
+      "label": "Shared integration fixture",
+      "source": "procedural",
+      "expected": {
+        "requiresPBR": true,
+        "requiresTextures": true,
+        "requiresSkeleton": true,
+        "requiresAnimations": ["Idle"]
+      },
+      "fallback": "procedural"
+    },
+    "unity": {
+      "model_path": "Assets/Imported/shared_integration_fixture/shared_integration_fixture.fbx",
+      "prefab_path": "Assets/Generated/Prefabs/shared_integration_fixture.prefab",
+      "material_policy": "manifest_or_default",
+      "collider": "mesh",
+      "animator_controller_path": ""
+    }
+  }
+}

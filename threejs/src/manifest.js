@@ -1,0 +1,200 @@
+export const CANONICAL_SCHEMA_VERSION = '1.0.0';
+
+export const DEFAULT_GAME_INDEX = {
+  game_index_version: '1.0.0',
+  game_id: 'Hunyuan3D-game-threejs',
+  assets: [],
+  scene: {},
+};
+
+const CATEGORIES = new Set(['prop', 'character', 'environment', 'vehicle', 'unknown']);
+const STAGES = new Set([
+  'requested',
+  'reference_images_generated',
+  'shape_generated',
+  'textured',
+  'processed',
+  'rigged',
+  'game_imported',
+  'qa_passed',
+  'failed',
+]);
+
+export function validateAssetManifest(manifest) {
+  const errors = [];
+  const warnings = [];
+  if (!manifest || typeof manifest !== 'object') {
+    return { valid: false, errors: ['Asset manifest must be an object.'], warnings };
+  }
+  if (manifest.schema_version !== CANONICAL_SCHEMA_VERSION) errors.push('schema_version must be 1.0.0.');
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(String(manifest.asset_id ?? ''))) errors.push('asset_id is missing or invalid.');
+  if (!Number.isInteger(manifest.revision) || manifest.revision < 1) errors.push('revision must be an integer >= 1.');
+  if (!CATEGORIES.has(manifest.category)) errors.push(`Unsupported category: ${manifest.category ?? 'missing'}.`);
+  if (!STAGES.has(manifest.stage)) errors.push(`Unsupported stage: ${manifest.stage ?? 'missing'}.`);
+  const coordinate = manifest.coordinate_system;
+  if (coordinate?.unit !== 'meter' || !coordinate?.forward || !coordinate?.up) {
+    errors.push('coordinate_system must include unit=meter, forward, and up.');
+  }
+  if (!Array.isArray(manifest.artifacts)) {
+    errors.push('artifacts must be an array.');
+  } else {
+    for (const artifact of manifest.artifacts) {
+      if (!artifact || typeof artifact !== 'object') {
+        errors.push('Every artifact must be an object.');
+        continue;
+      }
+      if (!artifact.id || !artifact.kind || !artifact.role || !artifact.path) errors.push(`Artifact in ${manifest.asset_id} is incomplete.`);
+      if (typeof artifact.path === 'string' && (artifact.path.startsWith('/') || artifact.path.startsWith('~') || artifact.path.includes('..'))) {
+        errors.push(`Artifact path must be relative and traversal-free: ${artifact.path}.`);
+      }
+    }
+  }
+  if (manifest.consumer_overrides?.threejs && typeof manifest.consumer_overrides.threejs !== 'object') {
+    errors.push('consumer_overrides.threejs must be an object.');
+  }
+  if (manifest.stage === 'failed') warnings.push(`${manifest.asset_id} is marked as failed by the producer.`);
+  return { valid: errors.length === 0, errors, warnings };
+}
+
+export function validateGameIndex(index) {
+  const errors = [];
+  const warnings = [];
+  if (!index || typeof index !== 'object') return { valid: false, errors: ['Game index must be an object.'], warnings };
+  if (index.game_index_version !== '1.0.0') errors.push('game_index_version must be 1.0.0.');
+  if (!Array.isArray(index.assets)) errors.push('Game index assets must be an array.');
+  const ids = new Set();
+  for (const entry of index.assets ?? []) {
+    if (!entry || typeof entry !== 'object') {
+      errors.push('Every game index entry must be an object.');
+      continue;
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(String(entry.asset_id ?? ''))) errors.push('Game index asset_id is missing or invalid.');
+    if (ids.has(entry.asset_id)) errors.push(`Duplicate game index asset_id: ${entry.asset_id}.`);
+    ids.add(entry.asset_id);
+    if (!entry.manifest || typeof entry.manifest !== 'string' || entry.manifest.includes('..') || entry.manifest.startsWith('/')) {
+      errors.push(`Game index manifest path must be relative and traversal-free: ${entry.asset_id ?? 'unknown'}.`);
+    }
+    if (!entry.role) warnings.push(`${entry.asset_id ?? 'unknown'} has no game role.`);
+  }
+  return { valid: errors.length === 0, errors, warnings };
+}
+
+export function isLegacyAggregateManifest(manifest) {
+  return Boolean(manifest && Array.isArray(manifest.assets) && !manifest.asset_id);
+}
+
+export function adaptLegacyAsset(asset) {
+  const category = asset.kind === 'room' ? 'environment' : asset.kind === 'enemy' ? 'character' : asset.kind === 'prop' ? 'prop' : 'character';
+  const source = asset.source === 'procedural' ? 'procedural' : 'glb';
+  return {
+    schema_version: CANONICAL_SCHEMA_VERSION,
+    asset_id: asset.id,
+    revision: 1,
+    category,
+    stage: 'game_imported',
+    coordinate_system: { unit: 'meter', forward: '-Z', up: '+Y' },
+    artifacts: asset.uri
+      ? [{ id: `${asset.id}-render-mesh`, kind: 'mesh', role: 'render_mesh', path: `legacy/${asset.id}.glb`, media_type: 'model/gltf-binary' }]
+      : [],
+    consumer_overrides: {
+      threejs: {
+        label: asset.label ?? asset.id,
+        source,
+        uri: asset.uri,
+        expected: asset.expected ?? {},
+      },
+    },
+  };
+}
+
+export function normalizeAssetManifest(manifest, indexEntry = {}, manifestUrl = '') {
+  const override = manifest.consumer_overrides?.threejs ?? {};
+  const meshArtifact = manifest.artifacts?.find((artifact) => artifact.kind === 'mesh' || artifact.role === 'render_mesh');
+  const artifactUri = meshArtifact?.path
+    ? (typeof window === 'undefined' ? meshArtifact.path : new URL(`/${meshArtifact.path}`, window.location.origin).toString())
+    : null;
+  const kind = indexEntry.kind ?? (indexEntry.role === 'room' ? 'room' : indexEntry.role === 'enemy' ? 'enemy' : manifest.category);
+  return {
+    ...manifest,
+    id: manifest.asset_id,
+    label: override.label ?? indexEntry.label ?? manifest.asset_id,
+    kind,
+    source: override.source ?? (override.uri || artifactUri ? 'glb' : 'procedural'),
+    uri: override.uri ?? artifactUri,
+    expected: override.expected ?? {},
+    gameRole: indexEntry.role ?? manifest.category,
+    manifestUrl,
+    consumerOverrides: override,
+  };
+}
+
+async function fetchJson(url) {
+  const response = await fetch(url, { cache: 'no-store' });
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+  return response.json();
+}
+
+export async function loadGameManifests(indexUrl = '/manifest/game_index.json') {
+  try {
+    const index = await fetchJson(indexUrl);
+    const indexValidation = validateGameIndex(index);
+    if (!indexValidation.valid) throw new Error(indexValidation.errors.join(' '));
+    const loaded = await Promise.all((index.assets ?? []).map(async (entry) => {
+      const manifestUrl = new URL(entry.manifest, new URL(indexUrl, window.location.origin)).toString();
+      try {
+        const manifest = await fetchJson(manifestUrl);
+        const validation = validateAssetManifest(manifest);
+        if (!validation.valid) throw new Error(validation.errors.join(' '));
+        return { entry, manifest, validation, asset: normalizeAssetManifest(manifest, entry, manifestUrl) };
+      } catch (error) {
+        const fallback = adaptLegacyAsset({ id: entry.asset_id, label: entry.label, kind: entry.kind ?? entry.role, source: 'procedural' });
+        return {
+          entry,
+          manifest: fallback,
+          validation: { valid: false, errors: [String(error.message || error)], warnings: ['Procedural fallback is active.'] },
+          asset: normalizeAssetManifest(fallback, entry, manifestUrl),
+          error,
+        };
+      }
+    }));
+    const errors = loaded.flatMap((item) => item.validation.errors);
+    const warnings = [...indexValidation.warnings, ...loaded.flatMap((item) => item.validation.warnings)];
+    return {
+      index,
+      manifests: loaded,
+      assets: loaded.map((item) => item.asset),
+      validation: { valid: errors.length === 0, errors, warnings },
+      source: indexUrl,
+    };
+  } catch (error) {
+    const fallback = { ...DEFAULT_GAME_INDEX, source: 'embedded-fallback' };
+    return {
+      index: fallback,
+      manifests: [],
+      assets: [],
+      validation: { valid: false, errors: [String(error.message || error)], warnings: ['Embedded game index fallback is active.'] },
+      source: 'embedded-fallback',
+      error,
+    };
+  }
+}
+
+// Compatibility entry point for callers that still pass a single manifest URL.
+// Legacy aggregate files are adapted in memory; new callers should use loadGameManifests().
+export async function loadManifest(url = '/manifest/asset_manifest.json') {
+  try {
+    const manifest = await fetchJson(url);
+    if (isLegacyAggregateManifest(manifest)) {
+      const assets = manifest.assets.map((asset) => normalizeAssetManifest(adaptLegacyAsset(asset), { asset_id: asset.id, role: asset.kind }, url));
+      return { manifest, assets, validation: { valid: true, errors: [], warnings: ['Legacy aggregate manifest adapted in memory.'] }, source: url, legacy: true };
+    }
+    const validation = validateAssetManifest(manifest);
+    return { manifest, assets: [normalizeAssetManifest(manifest, {}, url)], validation, source: url, legacy: false };
+  } catch (error) {
+    return { manifest: null, assets: [], validation: { valid: false, errors: [String(error.message || error)], warnings: [] }, source: url, error };
+  }
+}
+
+export function getAssetById(assets, id) {
+  return (assets ?? []).find((asset) => asset.id === id || asset.asset_id === id);
+}

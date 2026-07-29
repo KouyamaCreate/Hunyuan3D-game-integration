@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0.0",
+  "asset_id": "sample_prop",
+  "revision": 1,
+  "category": "prop",
+  "stage": "processed",
+  "source": {
+    "prompt": "A small stylized prop",
+    "reference_artifact_ids": ["reference_front"],
+    "models": [{"name": "shape-model-v1"}],
+    "licenses": []
+  },
+  "coordinate_system": {
+    "unit": "meter",
+    "forward": "+Z",
+    "up": "+Y"
+  },
+  "artifacts": [
+    {
+      "id": "processed_glb",
+      "kind": "mesh",
+      "role": "processed_mesh",
+      "path": "assets/sample_prop/processed/sample_prop.glb",
+      "media_type": "model/gltf-binary",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "id": "unity_model",
+      "kind": "mesh",
+      "role": "unity_import_model",
+      "path": "assets/sample_prop/processed/sample_prop.fbx",
+      "media_type": "model/vnd.autodesk.fbx",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ],
+  "mesh": {},
+  "materials": {},
+  "qa": {},
+  "consumer_overrides": {
+    "unity": {
+      "model_path": "Assets/Imported/sample_prop/sample_prop.fbx",
+      "prefab_path": "Assets/Generated/Prefabs/sample_prop.prefab",
+      "material_policy": "manifest_or_default",
+      "collider": "mesh",
+      "animator_controller_path": ""
+    }
+  }
+}

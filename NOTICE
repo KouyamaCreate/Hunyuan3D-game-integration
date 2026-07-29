@@ -1,0 +1,10 @@
+Hunyuan3D Game Integration
+Copyright (c) 2026 Hunyuan3D Game Integration contributors
+
+This is an independent game-integration project. It is not affiliated with,
+sponsored by, or endorsed by Tencent or Unity Technologies.
+
+The root MIT license applies only to original code and documentation in this
+repository. It does not relicense external runtimes, dependencies, input
+assets, Hunyuan model materials, model weights, or generated outputs. See
+THIRD_PARTY_NOTICES.md.

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+screenshots/
+*.glb
+*.gltf
+*.blend
+*.png
+*.jpg
+*.jpeg
+*.webp
+!public/assets/.gitkeep
+.DS_Store

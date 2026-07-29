@@ -1,0 +1,19 @@
+{
+  "game_index_version": "1.0.0",
+  "game_id": "Hunyuan3D-game-threejs",
+  "assets": [
+    { "asset_id": "hero", "role": "player", "kind": "character", "manifest": "asset_manifest.json" },
+    { "asset_id": "enemy", "role": "enemy", "kind": "enemy", "manifest": "assets/enemy/asset_manifest.json" },
+    { "asset_id": "signal-console", "role": "prop", "kind": "prop", "manifest": "assets/signal-console/asset_manifest.json" },
+    { "asset_id": "crate", "role": "prop", "kind": "prop", "manifest": "assets/crate/asset_manifest.json" },
+    { "asset_id": "barrel", "role": "prop", "kind": "prop", "manifest": "assets/barrel/asset_manifest.json" },
+    { "asset_id": "light-rig", "role": "prop", "kind": "prop", "manifest": "assets/light-rig/asset_manifest.json" },
+    { "asset_id": "room-01", "role": "room", "kind": "room", "manifest": "assets/room-01/asset_manifest.json" }
+  ],
+  "scene": {
+    "hero_asset_id": "hero",
+    "enemy_asset_id": "enemy",
+    "room_asset_id": "room-01",
+    "prop_asset_ids": ["signal-console", "crate", "barrel", "light-rig"]
+  }
+}
