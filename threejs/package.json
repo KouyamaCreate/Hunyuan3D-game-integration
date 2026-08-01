@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Three.js vertical-slice validation project for Hunyuan3D assets.",
   "scripts": {
+    "build:pack-index": "node scripts/build-game-index.mjs",
     "dev": "vite",
     "build": "vite build",
     "test": "node --test",

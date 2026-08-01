@@ -1,34 +1,95 @@
+## 2026-08-01 navigation、waypoint、humanoid orientation hardening
+
+### 変更
+
+- official real packのgate配置をlogical interaction位置へ揃えた。
+- `walkable_regions`を追加し、プレイ床の外へのplayer/enemy移動を止める可視プレイ台を実装した。
+- sealの地面マーカー・ラベル、正立gate guide、HUD route markerを追加した。
+- Three.js loaderにhead/foot bone検査と反転humanoidの一度だけのroot補正を追加した。
+- rigged artifactへ切り替えたcharacterにstatic processed artifactのLOD metadataを誤適用しないようにした。
+- real-pack E2Eへgate座標、walkable region、route marker、床端の移動制限を追加した。
+
+### 検証
+
+- 実MCP packのNyraでY-up、grounded、22 bones、7 clips、スキニング変形を確認した。
+- `npm test`、Vite build、real-pack Playwright E2Eを再実行する。
+
+## 2026-08-01 runtime helper可視化修正
+
+### 変更
+
+- Blender環境GLBのoccluder、collider、navmesh hint nodeをThree.js renderから除外した。
+- helper名判定のunit testと、playing状態の実pack screenshotを追加した。
+
+### 理由
+
+- 不可視runtime proxyの巨大な面が生成背景とキャラクターを覆っていたため。
+## 2026-08-01 公式real pack browser E2E
+
+### 変更
+
+- 外部pack mountから実5アセットを同時ロードし、rigged hero URI、7 clip以上、texture、fallbackなし、移動、収集、戦闘、gate、forge victoryを検証するPlaywright specを追加した。
+
+### 理由
+
+- 単一GLBを5役へ模擬配置するfixtureではなく、公式MCPが生成した各アセットを実ゲームで使うことを証明するため。
+## 2026-08-01 実MCP pack consumer index
+
+### 変更
+
+- 公式handoff manifestからread-only配信用`game_index.json`を生成するconsumer scriptを追加した。
+- humanoidは静的processed GLBではなく`rigged_artifact_id`のGLBを優先するようにした。
+- game index側Three.js overrideをmanifest overrideへマージし、表示高とQA契約を実packごとに指定可能にした。
+
+### 理由
+
+- 実MCP pack全体をゲームへ接続し、Nyraのskeletonと7 animationを実際にruntime利用するため。
+
 # 作業ログ
 
-## 2026-07-29
+## 2026-07-29 / manifest v1 and LOD
 
-- マスター計画書 `multi-project-roadmap.md` を全文確認。
-- 参照元 `Hunyuan-mcp-webui` の未コミット変更を読み取り専用で確認し、変更対象から除外。
-- 独立Gitリポジトリとして Three.js + Vite の縦切りプロジェクトを新規作成。
-- 共通 manifest、サンプル GLB ローダー、PBR / skeleton / animation / scale QA、procedural fallback を実装。
-- 移動、追従カメラ、簡易衝突、コンソール操作、Playwright E2E とスクリーンショット設定を追加。
-- UIのWebGLフォールバック表示とGLB進捗表示を修正し、専用ポートでのE2E実行に固定。
-- `npm test` 2件、`npm run build`、`npm run test:e2e` 2件を確認。スクリーンショットを `screenshots/vertical-slice.png` に生成。
+- ゲーム側をMCP v1の単一asset manifest + ゲーム固有game indexのconsumerへ整理した。
+- `consumer_overrides.threejs`をURI、spawn、表示高さ、期待QAの置き場とした。
+- `mesh.lods`のLOD0/1/2を1つの`THREE.LOD`へmappingし、metadata欠落時のnode-name fallback、mapping不能時のoriginal-scene fallback、重複描画QAを追加した。
+- 大容量GLBはrepoへコピーせず、workspaceからE2E routeで検証する方針を固定した。
 
-## MCP contract v1 migration
+## 2026-07-30 / Echoes of the Last Forge
 
-- MCP側の `job_request`、`job_result`、`asset_manifest` v1を全文確認。
-- 旧Three.js集約manifestをlegacy fixtureへ保存し、MCP v1の単一asset_manifestとゲーム側 `game_index.json` に分離。
-- `consumer_overrides.threejs` を実行時のURI、proxy、期待QA、表示高さ、spawnの置き場に変更。
-- 正本manifest検証、ゲームindex検証、旧形式アダプタの単体テストを追加。既存縦切りE2Eのアサーションをv1構成へ更新。
-- 最終単体テストは5件、ブラウザE2Eは2件成功。MCP側リポジトリへの書き込み・pushは未実施。
+- workspaceのworld spec、key art、asset directionに合わせて第三者視点のforge exploration/action sliceへ再設計した。
+- visible release assetを`nyra-forge-warden`、`ash-sentinel`、`last-forge-chamber`、`forge-heart-altar`、`ember-seal`へ集約した。
+- Nyraのhumanoid animation contract（idle/walk/run/attack/dodge/hit/death）と、Sentinelのnon-humanoid `creature` pathをloaderで分離した。Sentinelはrigなしでもwhole-body procedural motion/AI対象になる。
+- 3 seal収集、sprint/stamina、dodge、enemy pursuit/contact damage/attack、gate unlock、forge heart ignition、win/lose/restart、HUDを実装した。
+- release provenanceがMCPでない場合はStartをロックし、自動primitive代替を行わない。primitiveは明示的debug fallbackと不可視collision/nav/debug dataに限定した。
+- `?pack=/served/path/game_index.json`でMCP handoff indexを差し替えられるようにした。
 
-## LOD mapping / real 2mv verification
+## 検証
 
-- `mesh.lods`の`LOD0`/`LOD1`/`LOD2`を同一GLBから1つの`THREE.LOD`へ移し、各frameでcamera距離に応じて`LOD.update(camera)`を実行するようにした。
-- manifest metadataがない場合のnode-name fallback、mapping不能時の元scene fallback、`duplicateRenderNodes` QAを追加した。
-- `scene.js` unit testで3 levels、切替距離、fallback、重複0を確認する。
-- `integrated-real-mv-001/processed_textured`の実2mv GLBをPlaywright routeから読み込むbrowser E2Eを実行した。`WebGL ready`、manifest valid、LOD0/1/2 mapping、重複0、page error 0を確認した。Playwrightは3件すべて成功した。
+- `npm test`: 13件成功。
+- `npm run build`: 通常権限で成功。chunk size warningのみ。
+- Playwright: MCP pack required gate、5 asset load、creature enemy、LOD、page errorなし、play-to-win、play-to-lose、restartを検証するテストへ更新。
+- E2Eではworkspaceのprocessed GLBをrouteするだけで、repoへのコピー・public再配布は行わない。
 
-## 2026-07-30 / Signal Run game slice
+## 権利と配布
 
-- 既存のThree.js縦切りを、開始、WASD移動、3個のsignal core収集、60秒タイマー、sentinel接触、score、勝敗、restartを持つ小規模ゲームへ拡張した。
-- `evaluateGameOutcome`のunit testを追加し、clear、sentinel優先、時間切れを検証した。Three.js unitは13件成功、Vite production buildも成功した。
-- 実2mv PBR GLBは`HUNYUAN3D_REAL_MV_DIR`からPlaywright routeで読み込む。GLBはrepoへコピーせず、既存のmanifest LOD mappingと`duplicateRenderNodes: 0` QAを維持した。
-- toolbarと結果overlayの両方のrestart buttonへhandlerを登録し、勝利後に同じmissionを再開できるよう修正した。
-- 実2mv PBR GLBを使うPlaywright 4件が成功した。3/3 core、300点、`WON`、勝利screenshot、結果overlayからの再起動を確認した。
+- model weights、生成GLB、texture、探索画像はpublic repoに追加しない。
+- 各MCP/Blender handoff manifestのprovenance・license情報を生成物の出所とし、ゲームrepo側で権利を再保証しない。
+
+## 2026-07-30 / external MCP pack serving and manifest URL resolution
+
+- normalizeAssetManifest のGLB artifact URIをサイトルート基準から manifestUrl 基準へ変更した。processed_asset.glb は per-asset asset_manifest.json と同じディレクトリから解決される。
+- artifact/index manifest pathの相対・traversal-free検証を共通化し、絶対path、URI scheme、backslash、encoded traversalも拒否する。
+- vite.config.js に HUNYUAN3D_ASSET_PACK_DIR -> read-only /generated-pack/ mountを追加した。dev serverとpreview serverでgame index、per-asset manifest、GLBを同じ外部rootから配信する。
+- 一時fixtureを使って3段配信、HEAD、read-only、traversal/absolute path拒否を検証し、実MCP asset packやGLBはコピーしていない。
+- npm test: 19件成功。
+- npm run build: 成功。Viteの既存chunk size warningのみ。
+## 2026-08-01 実environment配置とrigged character browser QA
+
+- 広景から生成されたLast Forge environment set-pieceを中央から遠景側へ移し、表示高を5.6mへ調整した。
+- cameraを近接三人称からarena俯瞰の減衰追従へ変更し、生成環境内へのcamera侵入を防いだ。
+- 実pack E2EへNyraのcanonical寸法、22 bones、7 clips、required animation完全性を追加した。
+- public MCP stateのenvironment reference imageをSHA-256検証し、`scene.backdrop`としてconsumer indexへ追加した。
+- environment GLBをcompact arenaの立体台へ再配置し、hero/enemy/altar/sealのspawnを同じ範囲へ集約した。
+- browser E2Eでbackdrop load、MCP stdio provenance、relative pack URIを検証するようにした。
+- gateとaltarのinteraction範囲が重なる場合、固定gate優先ではなくplayerに近い方を選ぶようにした。
+- manifestにswitch distanceがない場合のLOD間隔を10mから6mへ調整し、俯瞰cameraでは12m以遠のLOD2を使ってtriangle負荷を抑えるようにした。

@@ -1,5 +1,13 @@
 # 作業ログ
 
+## 2026-08-01 / navigation、waypoint、humanoid orientation hardening
+
+- 公式real packのgate assetをlogical gate position `[3.7, 0, -2.7]`へ揃えた。
+- `scene.walkable_regions`を追加し、可視プレイ床の外へplayer/enemyが移動できない契約にした。
+- sealの地面リングとラベル、gateの正立ガイド、HUDの次目的表示を追加し、sealを集める意味とE操作地点を明示した。
+- Three.js loaderにhead/foot boneの上下検査を追加し、反転humanoidをroot一回転で補正してgroundingするようにした。
+- 実MCP pack E2Eで9 asset、gate位置、3 walkable region、HUD route、床端での移動制限、勝利経路を検証する。
+
 ## 2026-07-29
 
 - Three.jsとUnityの独立repoを役割単位のGame Integrationへ統合

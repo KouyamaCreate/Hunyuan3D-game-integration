@@ -73,7 +73,8 @@ function renderManifest(loaded) {
   setText('[data-testid="schema-version"]', firstManifest?.schema_version ?? '1.0.0');
   setText('[data-testid="coordinate-system"]', `${coordinate?.forward ?? '?'} / ${coordinate?.up ?? '?'}`);
   setText('[data-testid="unit-system"]', coordinate?.unit ?? 'meter');
-  setText('[data-testid="manifest-source"]', loaded.source.includes('embedded') ? 'embedded fallback' : 'game index + MCP v1');
+  const producer = loaded.index?.producer;
+  setText('[data-testid="manifest-source"]', producer?.interface === 'mcp' ? `${producer.system} / ${producer.tool}` : 'development index · not release');
   renderAssetList(loaded.assets);
   if (loaded.validation.warnings.length > 0) latestQaDetails.manifest = { warnings: loaded.validation.warnings };
 }
@@ -84,12 +85,30 @@ function renderGameState(state) {
   setText('[data-testid="game-phase"]', phase);
   setText('[data-testid="game-score"]', String(state.score).padStart(3, '0'));
   setText('[data-testid="game-timer"]', String(state.remainingSeconds).padStart(2, '0'));
-  setText('[data-testid="collect-count"]', `${state.collected} / ${state.total}`);
-  setText('[data-testid="game-objective"]', state.phase === 'won' ? 'Bay secured' : state.phase === 'lost' ? state.reason : 'Recover all signal cores');
-  setText('[data-testid="game-result"]', state.phase === 'won' ? 'RUN COMPLETE' : 'SIGNAL LOST');
+  setText('[data-testid="collect-count"]', `${state.seals} / ${state.sealTotal}`);
+  setText('[data-testid="player-health"]', `${state.health}`);
+  setText('[data-testid="player-stamina"]', `${Math.round(state.stamina)}`);
+  setText('[data-testid="enemy-health"]', `${state.enemyHealth}`);
+  setText('[data-testid="gate-status"]', state.gateUnlocked ? 'OPEN' : state.hasKey ? 'AWAKENED' : 'LOCKED');
+  setText('[data-testid="heart-status"]', state.heartIgnited ? 'LIT' : 'DARK');
+  setText('[data-testid="enemy-mode"]', state.enemyMode.toUpperCase());
+  setText('[data-testid="game-objective"]', state.objective);
+  const route = state.gateUnlocked
+    ? 'FORGE HEART · EAST'
+    : state.seals < state.sealTotal
+      ? 'EMBER SEALS · CYAN MARKERS'
+      : state.enemyHealth > 0
+        ? 'SENTINEL · CENTER'
+        : 'GATE · SOUTH-EAST · E';
+  setText('[data-testid="gate-route"]', route);
+  setText('[data-testid="game-result"]', state.phase === 'won' ? 'THE FORGE REMEMBERS' : 'THE FORGE WENT DARK');
   setText('[data-testid="game-result-copy"]', state.reason);
   const progress = $('[data-testid="mission-progress"]');
-  if (progress) progress.style.width = `${state.total ? Math.round((state.collected / state.total) * 100) : 0}%`;
+  if (progress) progress.style.width = `${state.sealTotal ? Math.round((state.seals / state.sealTotal) * 100) : 0}%`;
+  const health = $('[data-testid="health-fill"]');
+  if (health) health.style.width = `${state.health}%`;
+  const stamina = $('[data-testid="stamina-fill"]');
+  if (stamina) stamina.style.width = `${state.stamina}%`;
   const startOverlay = $('[data-testid="start-overlay"]');
   if (startOverlay) startOverlay.hidden = state.phase !== 'ready';
   const resultOverlay = $('[data-testid="result-overlay"]');
@@ -104,6 +123,8 @@ function wireUi() {
     button.addEventListener('click', () => game?.restart());
   });
   $('[data-action="interact"]')?.addEventListener('click', () => game?.interact());
+  $('[data-action="attack"]')?.addEventListener('click', () => game?.attack());
+  $('[data-action="dodge"]')?.addEventListener('click', () => game?.dodge());
   $('[data-action="toggle-qa"]').addEventListener('click', (event) => {
     const log = $('[data-testid="qa-log"]');
     log.hidden = !log.hidden;
@@ -128,7 +149,7 @@ async function bootstrap() {
       },
       onAssetUpdate: updateAssetRow,
       onAssetProgress: ({ id, progress }) => {
-        if (progress !== null) updateAssetRow({ id, status: 'loading', label: `loading sample GLB ${Math.min(100, progress)}%` });
+        if (progress !== null) updateAssetRow({ id, status: 'loading', label: `loading MCP GLB ${Math.min(100, progress)}%` });
       },
       onRuntimeMetrics: (runtime) => {
         latestRuntime = runtime;
@@ -144,6 +165,20 @@ async function bootstrap() {
           setText('[data-testid="triangle-count"]', 'proxy');
         }
         if (runtime.lastQa) latestQaDetails.hero = runtime.lastQa;
+      },
+      onPerformance: ({ drawCalls, triangles }) => {
+        setText('[data-testid="draw-calls"]', String(drawCalls));
+        setText('[data-testid="triangle-count"]', Number(triangles).toLocaleString());
+      },
+      onPackState: (pack) => {
+        setText('[data-testid="pack-status"]', pack.ready ? (pack.debugFallback ? 'DEBUG FALLBACK' : 'MCP PACK READY') : 'MCP PACK REQUIRED');
+        document.body.dataset.packReady = String(pack.ready);
+        const start = $('[data-testid="start-button"]');
+        if (start) {
+          start.disabled = !pack.ready;
+          start.textContent = pack.ready ? 'Enter the archive →' : 'Generate MCP asset pack first';
+        }
+        if (window.__HUNYUAN3D_GAME__) window.__HUNYUAN3D_GAME__.pack = pack;
       },
       onGameState: renderGameState,
       onPlayerMove: (runtime) => setText('[data-testid="player-position"]', `x ${runtime.x.toFixed(1)} / z ${runtime.z.toFixed(1)}`),

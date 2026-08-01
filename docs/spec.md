@@ -19,6 +19,13 @@
 - `won`/`lost`後のRestart操作はプレイヤー、収集物、スコア、タイマーを初期化して新しい`playing`へ戻す。
 - 実Hunyuan GLB、生成GLB、proxyのどれをheroへ差し込んでもゲームルールは同じで、実GLBは外部workspaceから読み込む。
 
+### World navigation and orientation contract
+
+- `scene.spawn_points.gate`とlandmark assetの`consumer_overrides.threejs.placement.position`は同じ座標を指し、見た目のゲートとE操作のinteraction volumeを分離させない。
+- `scene.walkable_regions`に矩形のプレイ床を列挙する。playerとenemyはこの領域の外へ移動できず、runtimeは領域を発光エッジ付きの可視床として表示する。
+- 収集物には地面リングと`SEAL 1..3`、ゲートには正立した`GATE · E` waypointを表示する。収集物は目的に紐づいた`ember-seal`であり、意味のない汎用propをミッション入力にしない。
+- canonical runtime座標はmeter、forward `-Z`、up `+Y`。humanoid GLBはhead/foot boneの上下関係をload時に検査し、反転している場合は一度だけrootを補正してからgroundingする。補正結果はThree.js QAに残す。
+
 ## Unity
 
 - staged modelからPrefab、Material、Collider、Animatorを生成
