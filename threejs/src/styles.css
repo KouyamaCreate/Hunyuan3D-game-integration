@@ -33,8 +33,8 @@ h2 { margin: 7px 0 8px; font-size: 15px; font-weight: 650; letter-spacing: -.02e
 .schema-chip { color: var(--cyan); border-color: rgba(78,231,255,.22); background: rgba(78,231,255,.06); letter-spacing: .02em; }
 .live-dot { width: 6px; height: 6px; display: inline-block; margin-right: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 9px var(--green); }
 
-.workspace { display: grid; grid-template-columns: 260px minmax(600px, 1fr) 260px; min-height: calc(100vh - 86px); }
-.sidebar { background: var(--panel); }
+.workspace { display: grid; grid-template-columns: 260px minmax(600px, 1fr) 260px; height: calc(100vh - 86px); min-height: 0; }
+.sidebar { min-height: 0; overflow-y: auto; background: var(--panel); }
 .left-panel { border-right: 1px solid var(--line); } .right-panel { border-left: 1px solid var(--line); }
 .panel-section { padding: 23px 19px; border-bottom: 1px solid var(--line); }
 .intro-section { padding-top: 25px; }
@@ -51,7 +51,7 @@ h2 { margin: 7px 0 8px; font-size: 15px; font-weight: 650; letter-spacing: -.02e
 .qa-detail-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .qa-detail-grid div { padding: 8px 4px; border: 1px solid var(--line); border-radius: 6px; text-align: center; } .qa-detail-grid strong { display: block; font-size: 15px; } .qa-detail-grid span { color: #707b9a; font-size: 8px; text-transform: uppercase; letter-spacing: .1em; } .qa-detail-grid div:nth-child(2) strong { color: #ffc857; } .qa-detail-grid div:nth-child(3) strong { color: var(--pink); }
 .check-list { margin-top: 12px; display: grid; gap: 9px; color: #8993b3; font-size: 10px; } .check-icon { width: 15px; height: 15px; display: inline-grid; place-items: center; margin-right: 6px; border-radius: 5px; color: var(--green); background: rgba(107,240,174,.1); font-size: 10px; }
 
-.viewport-shell { min-width: 0; display: flex; flex-direction: column; background: #0b0f1d; }
+.viewport-shell { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #0b0f1d; }
 .viewport-toolbar { height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 17px; border-bottom: 1px solid var(--line); background: rgba(14,18,34,.8); }
 .toolbar-title { gap: 8px; color: #aab4d5; font-size: 9px; font-weight: 800; letter-spacing: .17em; } .toolbar-dot { width: 6px; height: 6px; border-radius: 2px; background: var(--violet); box-shadow: 0 0 10px var(--violet); } .engine-label { margin-right: 10px; color: var(--green); font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
 .icon-button { width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 6px; color: #aab5d7; background: rgba(255,255,255,.04); cursor: pointer; font-size: 17px; line-height: 1; } .icon-button:hover { border-color: rgba(78,231,255,.4); color: var(--cyan); }

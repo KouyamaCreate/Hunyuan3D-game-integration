@@ -2,6 +2,51 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { inspectThreeModel } from './qa.js';
 
+const softenedTextureCache = new Map();
+
+function softenTexture(texture, category) {
+  if (typeof document === 'undefined' || !texture?.image) return texture;
+  const image = texture.image;
+  const width = image.width || image.videoWidth;
+  const height = image.height || image.videoHeight;
+  if (!width || !height) return texture;
+  const key = `${texture.uuid}:${category}`;
+  if (softenedTextureCache.has(key)) return softenedTextureCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) return texture;
+  const filter = category === 'character' ? 'blur(2px) saturate(0.72) contrast(0.92)' : 'blur(5px) saturate(0.58) contrast(0.88)';
+  context.filter = filter;
+  context.drawImage(image, 0, 0, width, height);
+  const softened = new THREE.CanvasTexture(canvas);
+  softened.colorSpace = texture.colorSpace;
+  softened.flipY = texture.flipY;
+  softened.wrapS = texture.wrapS;
+  softened.wrapT = texture.wrapT;
+  softened.minFilter = texture.minFilter;
+  softened.magFilter = texture.magFilter;
+  softened.anisotropy = texture.anisotropy;
+  softened.needsUpdate = true;
+  softenedTextureCache.set(key, softened);
+  return softened;
+}
+
+function stabilizeVisualMaterials(model, asset) {
+  const category = asset.category ?? 'unknown';
+  model.traverse((node) => {
+    if (!node.isMesh) return;
+    const materials = Array.isArray(node.material) ? node.material : [node.material];
+    for (const material of materials.filter(Boolean)) {
+      if (material.map?.image) material.map = softenTexture(material.map, category);
+      if ('roughness' in material) material.roughness = Math.max(Number(material.roughness) || 0, category === 'character' ? 0.48 : 0.62);
+      if ('metalness' in material) material.metalness = Math.min(Number(material.metalness) || 0, 0.62);
+      material.needsUpdate = true;
+    }
+  });
+}
+
 export const ANIMATION_CONTRACT = Object.freeze({
   idle: ['Idle', 'idle', 'Stand', 'Breathe'],
   move: ['Walk', 'walk', 'Run', 'run'],
@@ -130,6 +175,7 @@ export async function loadAssetModel({
       node.receiveShadow = true;
     }
   });
+  stabilizeVisualMaterials(model, asset);
   normalizeModel(model, asset.consumerOverrides?.display_height);
   const placement = placementFor(asset);
   model.position.fromArray(placement.position);

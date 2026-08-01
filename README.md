@@ -40,7 +40,7 @@ HUNYUAN3D_E2E_SCREENSHOT_DIR=/absolute/path/to/qa \
   npx playwright test tests/real-pack.spec.js
 ```
 
-実pack E2Eで5種類・7 GLB instance、texture reference 14、fallback 0、Nyra 22 bones/7 clips、収集・戦闘・gate・altar・勝利、console/page error 0を確認済みです。通常俯瞰距離ではLOD2を使い、最終試走は8 draw calls・約51万trianglesでした。Unity Editor実importはLicensing Client IPC解消後に再検証します。
+実pack E2Eで必須5種類に加えて生成済み環境ランドマーク/propを含む9種類・11 GLB instance、texture reference 22、fallback 0、Nyra 22 bones/7 clips、収集・戦闘・gate・altar・勝利、console/page error 0を確認します。通常俯瞰距離ではLOD2を使います。Unity Editor実importはLicensing Client IPC解消後に再検証します。
 
 ## 契約
 

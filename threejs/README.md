@@ -36,7 +36,7 @@ npm run build:pack-index -- /absolute/path/to/echoes-last-forge-release-v1
 HUNYUAN3D_ASSET_PACK_DIR=/absolute/path/to/echoes-last-forge-release-v1 npm run dev
 ~~~
 
-`build:pack-index` validates the official real MCP stdio provenance, five required ready handoff assets, canonical per-asset manifests, preferred mesh artifacts, and the SHA-256 of the MCP environment reference backdrop. For the character it selects `rigging.rigged_artifact_id`, so the game loads the animated GLB rather than the static processed GLB. The checked-in public/manifest/game_index.json remains intentionally release_ready: false. Set HUNYUAN3D_ASSET_PACK_DIR to the external MCP handoff pack root; Vite mounts that directory read-only at /generated-pack/. Then open:
+`build:pack-index` validates the official real MCP stdio provenance, five required ready handoff assets plus any ready optional landmark/prop assets, canonical per-asset manifests, preferred mesh artifacts, and the SHA-256 of the MCP environment reference backdrop. For the character it selects `rigging.rigged_artifact_id`, so the game loads the animated GLB rather than the static processed GLB. The checked-in public/manifest/game_index.json remains intentionally release_ready: false. Set HUNYUAN3D_ASSET_PACK_DIR to the external MCP handoff pack root; Vite mounts that directory read-only at /generated-pack/. Then open:
 
     http://localhost:5173/?pack=/generated-pack/game_index.json
 
@@ -47,8 +47,12 @@ The pack root must contain game_index.json, each per-asset manifest at the path 
 ```bash
 npm test
 npm run build
+
 npm run test:e2e
 ```
+
+
+The browser keeps the generated PBR maps and applies a non-destructive display stabilization pass (category-aware blur/saturation/roughness) at runtime because Paint21 atlases can contain high-frequency projection noise on MPS-generated meshes. The external GLB and MCP handoff remain unchanged. The viewport is fixed to the browser height while side panels scroll independently, so the MCP backdrop keeps its intended aspect ratio.
 
 The Playwright suite routes a real processed GLB fixture as an MCP-provenance pack without copying it into Git. It checks the pack gate, creature loading, LOD mapping, no page errors, play-to-win, play-to-lose, and restart. Set `HUNYUAN3D_REAL_MV_DIR` when the fixture is stored elsewhere; the fixture-dependent cases skip if it is unavailable.
 

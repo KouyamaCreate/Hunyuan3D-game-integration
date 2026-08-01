@@ -9,7 +9,7 @@ test.describe('official real MCP asset pack', () => {
   test.skip(!PACK_ROOT, 'HUNYUAN3D_ASSET_PACK_DIR is required for the real-pack E2E.');
   test.setTimeout(240_000);
 
-  test('loads five distinct generated assets, the rigged hero, and completes the game loop', async ({ page }) => {
+  test('loads nine distinct generated assets, the rigged hero, and completes the game loop', async ({ page }) => {
     const pageErrors = [];
     const consoleErrors = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
@@ -19,8 +19,8 @@ test.describe('official real MCP asset pack', () => {
 
     await page.goto('/?pack=/generated-pack/game_index.json&e2e=1', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('pack-status')).toHaveText('MCP PACK READY', { timeout: 180_000 });
-    await expect(page.getByTestId('asset-count')).toHaveText('05');
-    await expect(page.getByTestId('manifest-source')).toContainText('Hunyuan-mcp-webui / resume_asset_pack');
+    await expect(page.getByTestId('asset-count')).toHaveText('09');
+    await expect(page.getByTestId('manifest-source')).toContainText('Hunyuan-mcp-webui / extend_asset_pack');
     await expect(page.getByTestId('start-button')).toBeEnabled();
 
     const runtime = await page.evaluate(() => ({
@@ -35,13 +35,13 @@ test.describe('official real MCP asset pack', () => {
       backdropReady: window.__HUNYUAN3D_GAME__?.runtime?.backdropReady,
       backdrop: window.__HUNYUAN3D_GAME__?.gameIndex?.scene?.backdrop,
     }));
-    expect(runtime.loaded).toBe(7);
-    expect(runtime.distinctLoaded).toBe(5);
+    expect(runtime.loaded).toBe(11);
+    expect(runtime.distinctLoaded).toBe(9);
     expect(runtime.clips).toBeGreaterThanOrEqual(7);
-    expect(runtime.textures).toBeGreaterThanOrEqual(5);
+    expect(runtime.textures).toBeGreaterThanOrEqual(9);
     expect(runtime.fallback).toBe(0);
     expect(runtime.heroUri).toContain('/rigged_asset.glb');
-    expect(new Set(runtime.assetUris).size).toBe(5);
+    expect(new Set(runtime.assetUris).size).toBe(9);
     expect(runtime.heroQa.bounds.height).toBeGreaterThan(1.7);
     expect(runtime.heroQa.bounds.height).toBeLessThan(1.9);
     expect(runtime.heroQa.bounds.width).toBeLessThan(1.3);
