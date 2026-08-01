@@ -1,8 +1,16 @@
-# 保留事項
+# 保留事項と運用メモ
 
-- サンプル GLB は大容量成果物をリポジトリに含めないため、MCP v1の相対artifact pathを保ったまま `consumer_overrides.threejs.uri` にThree.js公式サンプルURIを設定している。実運用ではここを `Hunyuan3D-workspace` の配信経路へ差し替える。
-- 敵・小物・部屋は今回の最小縦切りではprocedural preview。Blender Processorの処理済みGLBが揃った段階で、各単一asset_manifestのartifactとThree.js overrideを更新する。
-- ブラウザやネットワークが外部サンプルGLBを取得できない場合は、proxy表示に切り替えてQAと操作確認を継続する。
-- `game_index.json` はゲーム固有の一覧・役割を持つため、MCPの正本manifestへ統合しない。
-- Three.js vertical sliceは`Signal Run`へ拡張した。実2mv PBR heroを外部fixtureから読み込み、3 signal core収集、60秒タイマー、sentinel危険、score、勝敗、restartを同一画面で扱う。生成物、node_modules、実GLBはrepoへ追加しない。
-- Unity Editorは引き続きLicensing Client IPC blocker。今回のゲーム検証はThree.jsのunit/build/browser経路に限定し、Unity Editor起動を待機しない。
+- checked-in `public/manifest/game_index.json` は意図的に `release_ready: false` の未設定状態。MCP公開toolのhandoff indexで置き換えるまでStartは無効。
+- MCP packはweb serverから配信し、絶対filesystem pathをブラウザへ渡さない。必要なら `/?pack=/served/path/game_index.json` を使う。
+- `category: "creature"` は非人型enemy専用。rig/animationがなくてもゲーム側でwhole-body procedural motionとAIを適用する。humanoid `character`だけanimation contractを必須判定する。
+- `last-forge-chamber`のvisible geometryはMCP生成assetが正規。collider、occluder、navmesh hintsは不可視データとして消費する。
+- `ember-seal`は1生成assetを3箇所へinstance配置する。見た目の一貫性と生成コストを両立する。
+- `?debugFallback=1` は診断専用で、release E2Eや実ゲームの成功証拠に使わない。
+- browser E2EのGLBはworkspace routeで読み、repoへコピーしない。fixtureがない環境では該当E2Eをskipする。
+- Vite production bundleのchunk size warningは機能blockerではない。必要なら次段階でcode splittingを検討する。
+- Unity Editor/PlayModeはこのrepoのスコープ外。Three.js runtimeのunit/build/browser QAを正規検証とする。
+
+- HUNYUAN3D_ASSET_PACK_DIR はMCP handoff pack rootのローカル絶対パスとしてVite起動時だけ指定する。ブラウザURLには絶対filesystem pathを渡さず、?pack=/generated-pack/game_index.jsonを使う。
+- Viteの /generated-pack/ mountはGET/HEAD専用。pack root外のrealpath、path traversal、絶対パス、URI scheme、backslashを拒否する。
+- per-asset asset_manifest.json の artifacts[].path は、そのmanifestの所在URLに対する相対URIとして解決する。generated packのindex階層やサイトルートを基準にしない。
+- fixture testは一時ディレクトリにgame index、per-asset manifest、GLB bytesを作り、生成物をrepoへコピーしない。

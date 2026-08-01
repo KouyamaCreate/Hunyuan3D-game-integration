@@ -1,34 +1,42 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { inspectThreeModel } from './qa.js';
+import { colliderFor, isMcpAssetPack, loadAssetModel, placementFor, resolveSceneAssetIds } from './asset-pack.js';
+import {
+  GAME_RULES,
+  advanceTimer,
+  applyEnemyContact,
+  applyPulseAttack,
+  collectPickup,
+  createMissionState,
+  enemyPerceptionDistance,
+  finishDodge,
+  igniteForge,
+  interactWithGate,
+  nextObjective,
+  performDodge,
+  regenerateStamina,
+  spendSprintStamina,
+} from './gameplay.js';
 
 const COLORS = {
-  ink: 0x080b15,
-  floor: 0x151a2d,
-  wall: 0x1e2741,
-  cyan: 0x4ee7ff,
-  violet: 0x8867ff,
-  pink: 0xff4fa3,
-  amber: 0xffc857,
-  hero: 0x89e4ff,
-  enemy: 0xff547d,
+  charcoal: 0x101a25,
+  iron: 0x263443,
+  bronze: 0x9a6840,
+  ember: 0xff762e,
+  cyan: 0x55e8e1,
+  ash: 0xc25b4f,
 };
 
-export function selectRuntimeAsset(manifest) {
+export { GAME_RULES };
+
+// Compatibility exports for consumers of the original vertical-slice API.
+// The release game uses the forge state machine in gameplay.js.
+export function selectRuntimeAsset(manifest = {}) {
   const assets = manifest.assets ?? [];
   return assets.find((asset) => asset.id === 'hero' && asset.uri)
     ?? assets.find((asset) => asset.uri)
     ?? assets.find((asset) => asset.id === 'hero')
     ?? null;
 }
-
-export const GAME_RULES = Object.freeze({
-  timeLimitSeconds: 60,
-  targetCollectibles: 3,
-  pointsPerCollectible: 100,
-  collectibleRadius: 0.78,
-  dangerRadius: 0.85,
-});
 
 export function evaluateGameOutcome({ collected, total, remainingSeconds, enemyHit }) {
   if (enemyHit) return { phase: 'lost', reason: 'The sentinel caught you.' };
@@ -38,7 +46,7 @@ export function evaluateGameOutcome({ collected, total, remainingSeconds, enemyH
 }
 
 const LOD_NODE_PATTERN = /^LOD(\d+)$/i;
-const DEFAULT_LOD_DISTANCE = 10;
+const DEFAULT_LOD_DISTANCE = 6;
 
 function getNamedLodNodes(root) {
   const nodes = [];
@@ -66,44 +74,27 @@ function normalizeLodEntries(rawEntries) {
     }
     seenNodes.add(node);
     const requestedDistance = raw.distance ?? raw.switch_distance;
-    const distance = Number.isFinite(Number(requestedDistance)) && Number(requestedDistance) >= 0
-      ? Number(requestedDistance)
-      : level * DEFAULT_LOD_DISTANCE;
+    const distance = Number.isFinite(Number(requestedDistance)) && Number(requestedDistance) >= 0 ? Number(requestedDistance) : level * DEFAULT_LOD_DISTANCE;
     entries.push({ level, node, distance });
   }
   return { entries, warnings };
 }
 
 function inferredLodEntries(namedNodes) {
-  return namedNodes.map(({ level, node }) => ({
-    level,
-    node: node.name,
-    distance: level * DEFAULT_LOD_DISTANCE,
-  }));
+  return namedNodes.map(({ level, node }) => ({ level, node: node.name, distance: level * DEFAULT_LOD_DISTANCE }));
 }
 
-/**
- * Convert the processor's same-GLB LOD nodes into one THREE.LOD controller.
- * The returned QA data is intentionally serializable for browser diagnostics.
- */
 export function mapManifestLods(root, manifest = {}) {
   const namedNodes = getNamedLodNodes(root);
-  const rawEntries = manifest?.mesh?.lods;
-  const normalized = normalizeLodEntries(rawEntries);
+  const normalized = normalizeLodEntries(manifest?.mesh?.lods);
   let entries = normalized.entries;
   let warnings = [...normalized.warnings];
   let source = entries.length > 0 ? 'manifest' : 'node-name-fallback';
-
   if (entries.length === 0 && namedNodes.length > 0) {
     entries = inferredLodEntries(namedNodes);
     warnings.push('manifest.mesh.lods is missing or invalid; LOD levels were inferred from node names.');
   }
-
-  const resolveMatches = (candidateEntries) => candidateEntries.map((entry) => ({
-    entry,
-    node: root.getObjectByName(entry.node),
-  }));
-
+  const resolveMatches = (candidateEntries) => candidateEntries.map((entry) => ({ entry, node: root.getObjectByName(entry.node) }));
   let matches = resolveMatches(entries);
   if (matches.length > 0 && matches.every(({ node }) => !node) && namedNodes.length > 0 && source === 'manifest') {
     entries = inferredLodEntries(namedNodes);
@@ -111,13 +102,9 @@ export function mapManifestLods(root, manifest = {}) {
     source = 'node-name-fallback';
     warnings.push('manifest.mesh.lods did not match GLB nodes; LOD levels were inferred from node names.');
   }
-
   const missingNodes = matches.filter(({ node }) => !node).map(({ entry }) => entry.node);
-  if (missingNodes.length > 0) {
-    warnings.push(`GLB LOD nodes were not found: ${missingNodes.join(', ')}.`);
-  }
+  if (missingNodes.length > 0) warnings.push(`GLB LOD nodes were not found: ${missingNodes.join(', ')}.`);
   const matched = matches.filter(({ node }) => node && node !== root);
-
   if (matched.length === 0) {
     const warning = entries.length > 0 ? 'No manifest LOD nodes could be mapped; the original GLB scene was kept.' : null;
     if (warning) warnings.push(warning);
@@ -127,23 +114,9 @@ export function mapManifestLods(root, manifest = {}) {
       mapped: false,
       source: entries.length > 0 ? source : 'none',
       warnings,
-      qa: {
-        status: 'fallback',
-        type: 'THREE.LOD',
-        source: entries.length > 0 ? source : 'none',
-        mapped: false,
-        fallback: 'original-scene',
-        expectedLevelCount: entries.length,
-        levelCount: 0,
-        mappedNodes: [],
-        missingNodes,
-        ignoredNodes: [],
-        duplicateRenderNodes: 0,
-        warnings,
-      },
+      qa: { status: 'fallback', type: 'THREE.LOD', source: entries.length > 0 ? source : 'none', mapped: false, fallback: 'original-scene', expectedLevelCount: entries.length, levelCount: 0, mappedNodes: [], missingNodes, ignoredNodes: [], duplicateRenderNodes: 0, warnings },
     };
   }
-
   root.updateMatrixWorld(true);
   const lod = new THREE.LOD();
   lod.name = `${root.name || 'asset'}-THREE.LOD`;
@@ -151,60 +124,27 @@ export function mapManifestLods(root, manifest = {}) {
   const mappedNodeSet = new Set();
   for (const { entry, node } of matched) {
     node.visible = false;
-    // attach() preserves transforms if a future processor nests LOD nodes.
     lod.attach(node);
     lod.addLevel(node, entry.distance);
     mappedNodeSet.add(node);
   }
-
-  const ignoredNodes = namedNodes
-    .map(({ node }) => node)
-    .filter((node) => !mappedNodeSet.has(node) && node.parent && node.parent !== lod);
-  for (const node of ignoredNodes) {
-    node.parent.remove(node);
-  }
+  const ignoredNodes = namedNodes.map(({ node }) => node).filter((node) => !mappedNodeSet.has(node) && node.parent && node.parent !== lod);
+  for (const node of ignoredNodes) node.parent.remove(node);
   lod.levels[0]?.object && (lod.levels[0].object.visible = true);
-
-  if (ignoredNodes.length > 0) {
-    warnings.push(`Ignored ${ignoredNodes.length} unlisted GLB LOD node(s) to prevent duplicate rendering.`);
-  }
-  const duplicateRenderNodes = namedNodes
-    .map(({ node }) => node)
-    .filter((node) => node.parent && node.parent !== lod).length;
-  if (duplicateRenderNodes > 0) {
-    warnings.push(`${duplicateRenderNodes} LOD node(s) remain outside THREE.LOD.`);
-  }
-
+  if (ignoredNodes.length > 0) warnings.push(`Ignored ${ignoredNodes.length} unlisted GLB LOD node(s) to prevent duplicate rendering.`);
+  const duplicateRenderNodes = namedNodes.map(({ node }) => node).filter((node) => node.parent && node.parent !== lod).length;
+  if (duplicateRenderNodes > 0) warnings.push(`${duplicateRenderNodes} LOD node(s) remain outside THREE.LOD.`);
   const mappedNodes = lod.levels.map(({ object }) => object.name);
-  const qa = {
-    status: warnings.length > 0 ? 'warning' : 'pass',
-    type: 'THREE.LOD',
-    source,
-    mapped: true,
-    fallback: warnings.length > 0 ? 'manifest-with-warnings' : null,
-    expectedLevelCount: entries.length,
-    levelCount: lod.levels.length,
-    mappedNodes,
-    missingNodes,
-    ignoredNodes: ignoredNodes.map((node) => node.name),
-    duplicateRenderNodes,
-    warnings,
-  };
+  const qa = { status: warnings.length > 0 ? 'warning' : 'pass', type: 'THREE.LOD', source, mapped: true, fallback: warnings.length > 0 ? 'manifest-with-warnings' : null, expectedLevelCount: entries.length, levelCount: lod.levels.length, mappedNodes, missingNodes, ignoredNodes: ignoredNodes.map((node) => node.name), duplicateRenderNodes, warnings };
   return { root, lods: [lod], mapped: true, source, warnings, qa };
 }
 
-function standardMaterial(color, options = {}) {
-  return new THREE.MeshStandardMaterial({
-    color,
-    roughness: options.roughness ?? 0.46,
-    metalness: options.metalness ?? 0.24,
-    emissive: options.emissive ?? 0x000000,
-    emissiveIntensity: options.emissiveIntensity ?? 0,
-  });
+function material(color, options = {}) {
+  return new THREE.MeshStandardMaterial({ color, roughness: options.roughness ?? 0.55, metalness: options.metalness ?? 0.24, emissive: options.emissive ?? 0x000000, emissiveIntensity: options.emissiveIntensity ?? 0 });
 }
 
-function addBox(parent, size, position, material, options = {}) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+function addBox(parent, size, position, meshMaterial, options = {}) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), meshMaterial);
   mesh.position.set(...position);
   mesh.castShadow = options.castShadow ?? true;
   mesh.receiveShadow = options.receiveShadow ?? true;
@@ -212,8 +152,8 @@ function addBox(parent, size, position, material, options = {}) {
   return mesh;
 }
 
-function addCylinder(parent, radius, height, position, material, options = {}) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, options.segments ?? 24), material);
+function addCylinder(parent, radius, height, position, meshMaterial, options = {}) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, options.segments ?? 24), meshMaterial);
   mesh.position.set(...position);
   mesh.castShadow = options.castShadow ?? true;
   mesh.receiveShadow = options.receiveShadow ?? true;
@@ -221,148 +161,82 @@ function addCylinder(parent, radius, height, position, material, options = {}) {
   return mesh;
 }
 
-function makeCharacterProxy() {
+function makeDebugFallback(kind, id) {
   const root = new THREE.Group();
-  root.name = 'hero-proxy';
-  const bodyMaterial = standardMaterial(COLORS.hero, { metalness: 0.52, roughness: 0.3 });
-  const darkMaterial = standardMaterial(0x222a48, { metalness: 0.7, roughness: 0.22 });
-  const glowMaterial = standardMaterial(COLORS.cyan, { emissive: COLORS.cyan, emissiveIntensity: 1.7, metalness: 0.1, roughness: 0.22 });
-  addBox(root, [0.7, 0.9, 0.48], [0, 1.0, 0], bodyMaterial);
-  addBox(root, [0.48, 0.42, 0.42], [0, 1.72, 0], darkMaterial);
-  addBox(root, [0.26, 0.14, 0.06], [0, 1.76, -0.22], glowMaterial, { castShadow: false });
-  addBox(root, [0.14, 0.55, 0.14], [-0.42, 1.02, 0], darkMaterial);
-  addBox(root, [0.14, 0.55, 0.14], [0.42, 1.02, 0], darkMaterial);
-  addBox(root, [0.18, 0.62, 0.18], [-0.2, 0.22, 0], bodyMaterial);
-  addBox(root, [0.18, 0.62, 0.18], [0.2, 0.22, 0], bodyMaterial);
-  root.userData.isHeroProxy = true;
+  root.name = `${id}-explicit-debug-fallback`;
+  root.userData.explicitDebugFallback = true;
+  const iron = material(COLORS.iron, { metalness: 0.7 });
+  const glow = material(kind === 'enemy' ? COLORS.ash : COLORS.cyan, { emissive: kind === 'enemy' ? COLORS.ash : COLORS.cyan, emissiveIntensity: 1.8 });
+  if (kind === 'character' || kind === 'enemy') {
+    addCylinder(root, 0.28, 1.05, [0, 0.72, 0], iron);
+    addBox(root, [0.5, 0.4, 0.42], [0, 1.45, 0], glow);
+    addCylinder(root, 0.09, 0.75, [-0.22, 0.2, 0], iron);
+    addCylinder(root, 0.09, 0.75, [0.22, 0.2, 0], iron);
+  } else if (kind === 'environment' || kind === 'room') {
+    addBox(root, [16, 0.16, 12], [0, -0.08, 0], iron, { castShadow: false });
+    addBox(root, [16, 4, 0.18], [0, 1.9, -5.9], material(COLORS.charcoal), { castShadow: false });
+  } else if (id.includes('seal')) {
+    root.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.3), glow));
+  } else {
+    addCylinder(root, 0.45, 0.7, [0, 0.35, 0], glow);
+  }
   return root;
 }
 
-function makeEnemy() {
-  const root = new THREE.Group();
-  root.name = 'enemy-scout';
-  const body = standardMaterial(COLORS.enemy, { metalness: 0.38, roughness: 0.32 });
-  const dark = standardMaterial(0x27152d, { metalness: 0.66, roughness: 0.24 });
-  const glow = standardMaterial(COLORS.pink, { emissive: COLORS.pink, emissiveIntensity: 1.8, metalness: 0.05 });
-  addBox(root, [0.82, 0.94, 0.52], [0, 0.95, 0], body);
-  addBox(root, [0.54, 0.4, 0.46], [0, 1.68, 0], dark);
-  addBox(root, [0.3, 0.11, 0.05], [0, 1.7, -0.24], glow, { castShadow: false });
-  addCylinder(root, 0.11, 0.54, [-0.24, 0.2, 0], dark);
-  addCylinder(root, 0.11, 0.54, [0.24, 0.2, 0], dark);
-  root.userData.isEnemy = true;
-  return root;
-}
-
-function addRoom(scene) {
-  const floorMaterial = standardMaterial(COLORS.floor, { roughness: 0.72, metalness: 0.14 });
-  addBox(scene, [12, 0.12, 8], [0, -0.08, 0], floorMaterial, { castShadow: false });
-  addBox(scene, [12, 3.2, 0.12], [0, 1.55, -3.95], standardMaterial(COLORS.wall, { roughness: 0.84 }), { castShadow: false });
-  addBox(scene, [0.12, 3.2, 8], [-5.95, 1.55, 0], standardMaterial(0x202945, { roughness: 0.84 }), { castShadow: false });
-  addBox(scene, [0.12, 3.2, 8], [5.95, 1.55, 0], standardMaterial(0x202945, { roughness: 0.84 }), { castShadow: false });
-
-  const neonCyan = standardMaterial(COLORS.cyan, { emissive: COLORS.cyan, emissiveIntensity: 1.7, metalness: 0.12, roughness: 0.22 });
-  const neonViolet = standardMaterial(COLORS.violet, { emissive: COLORS.violet, emissiveIntensity: 1.4, metalness: 0.12, roughness: 0.22 });
-  for (const x of [-4.9, 4.9]) addBox(scene, [0.035, 2.4, 0.04], [x, 1.3, -3.86], neonViolet, { castShadow: false, receiveShadow: false });
-  for (const x of [-4.3, -2.15, 0, 2.15, 4.3]) addBox(scene, [1.2, 0.025, 0.035], [x, 0.01, -3.86], neonCyan, { castShadow: false, receiveShadow: false });
-
-  const gridMaterial = new THREE.LineBasicMaterial({ color: 0x2c4167, transparent: true, opacity: 0.48 });
-  for (let x = -5; x <= 5; x += 1) {
-    const points = [new THREE.Vector3(x, 0.002, -3.7), new THREE.Vector3(x, 0.002, 3.6)];
-    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), gridMaterial));
-  }
-  for (let z = -3; z <= 3; z += 1) {
-    const points = [new THREE.Vector3(-5.5, 0.003, z), new THREE.Vector3(5.5, 0.003, z)];
-    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), gridMaterial));
-  }
-}
-
-function addProps(scene, interactive) {
-  const teal = standardMaterial(0x35bdc4, { roughness: 0.38, metalness: 0.54 });
-  const crate = standardMaterial(0x936f45, { roughness: 0.82, metalness: 0.08 });
-  const barrel = standardMaterial(0x495a82, { roughness: 0.48, metalness: 0.7 });
-  const console = new THREE.Group();
-  console.name = 'signal-console';
-  addBox(console, [1.05, 0.82, 0.58], [0, 0.42, 0], teal);
-  addBox(console, [0.72, 0.42, 0.035], [0, 0.88, -0.31], standardMaterial(COLORS.cyan, { emissive: COLORS.cyan, emissiveIntensity: 1.5, roughness: 0.2 }), { castShadow: false });
-  addBox(console, [0.14, 0.1, 0.04], [-0.29, 0.68, -0.33], standardMaterial(COLORS.amber, { emissive: COLORS.amber, emissiveIntensity: 1.2 }), { castShadow: false });
-  console.position.set(-1.65, 0, 0.1);
-  console.userData.interactable = true;
-  console.userData.interactionId = 'signal-console';
-  interactive.push(console);
-  scene.add(console);
-
-  const crateMesh = addBox(scene, [0.95, 0.82, 0.95], [2.8, 0.41, -1.75], crate);
-  crateMesh.name = 'prop-crate';
-  const barrelMesh = addCylinder(scene, 0.42, 0.95, [-3.8, 0.48, -2.25], barrel);
-  barrelMesh.name = 'prop-barrel';
-  addBox(scene, [1.4, 0.12, 0.68], [3.75, 0.07, 1.9], standardMaterial(0x37466a, { roughness: 0.66, metalness: 0.36 }));
-  addCylinder(scene, 0.13, 1.8, [3.2, 0.9, 1.9], standardMaterial(0x596a94, { roughness: 0.4, metalness: 0.75 }));
-  addBox(scene, [0.6, 0.6, 0.08], [3.2, 1.86, 1.9], standardMaterial(COLORS.violet, { emissive: COLORS.violet, emissiveIntensity: 1.4, roughness: 0.2 }), { castShadow: false });
-  addBox(scene, [0.9, 0.05, 0.9], [-3.5, 0.025, 1.85], standardMaterial(0x28375c, { roughness: 0.65, metalness: 0.3 }));
-  return { console };
-}
-
-function addMissionCollectibles(scene) {
-  const positions = [
-    [-1.15, 0.34, 1.2],
-    [0.25, 0.34, 1.2],
-    [1.65, 0.34, 1.2],
-  ];
-  return positions.map(([x, y, z], index) => {
-    const core = new THREE.Group();
-    core.name = `signal-core-${index + 1}`;
-    core.position.set(x, y, z);
-    core.userData.collectible = true;
-    core.userData.collected = false;
-    core.userData.baseY = y;
-    const material = standardMaterial(index === 1 ? COLORS.amber : COLORS.cyan, {
-      emissive: index === 1 ? COLORS.amber : COLORS.cyan,
-      emissiveIntensity: 2.2,
-      metalness: 0.18,
-      roughness: 0.2,
-    });
-    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), material);
-    crystal.castShadow = true;
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.32, 0.018, 8, 28),
-      standardMaterial(COLORS.violet, { emissive: COLORS.violet, emissiveIntensity: 1.7, metalness: 0.25, roughness: 0.2 }),
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.castShadow = false;
-    core.add(crystal, ring);
-    scene.add(core);
-    return core;
-  });
+function createProceduralAudio() {
+  let context = null;
+  const play = (frequency, duration = 0.09, type = 'sine', volume = 0.03) => {
+    try {
+      context ??= new (window.AudioContext || window.webkitAudioContext)();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = type;
+      oscillator.frequency.setValueAtTime(frequency, context.currentTime);
+      gain.gain.setValueAtTime(volume, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + duration);
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + duration);
+    } catch { /* Audio is optional and user-gesture gated. */ }
+  };
+  return {
+    start: () => play(160, 0.22, 'sine', 0.025),
+    seal: () => { play(520); setTimeout(() => play(760), 75); },
+    attack: () => play(120, 0.12, 'sawtooth', 0.025),
+    hit: () => play(64, 0.18, 'square', 0.025),
+    gate: () => { play(280, 0.2); setTimeout(() => play(560, 0.3), 130); },
+    win: () => { play(380, 0.3); setTimeout(() => play(760, 0.42), 150); },
+  };
 }
 
 function setupLights(scene) {
-  scene.add(new THREE.HemisphereLight(0x7d91c9, 0x101322, 1.45));
-  const key = new THREE.DirectionalLight(0xc7d8ff, 3.4);
-  key.position.set(-3.5, 6, 4);
+  scene.add(new THREE.HemisphereLight(0x87a1c4, 0x080d14, 1.25));
+  const key = new THREE.DirectionalLight(0xffd8ac, 2.7);
+  key.position.set(-5, 8, 4);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
-  key.shadow.camera.left = -7;
-  key.shadow.camera.right = 7;
-  key.shadow.camera.top = 7;
-  key.shadow.camera.bottom = -7;
+  key.shadow.camera.left = -10;
+  key.shadow.camera.right = 10;
+  key.shadow.camera.top = 10;
+  key.shadow.camera.bottom = -10;
   scene.add(key);
-  const cyan = new THREE.PointLight(COLORS.cyan, 14, 7, 2);
-  cyan.position.set(-3.8, 2.2, -2.4);
-  scene.add(cyan);
-  const pink = new THREE.PointLight(COLORS.pink, 12, 6, 2);
-  pink.position.set(3.8, 1.8, -1.8);
-  scene.add(pink);
+  const ember = new THREE.PointLight(COLORS.ember, 16, 8, 2);
+  ember.position.set(4.8, 2.4, -3.5);
+  scene.add(ember);
+  const spirit = new THREE.PointLight(COLORS.cyan, 11, 7, 2);
+  spirit.position.set(-3, 2, 2);
+  scene.add(spirit);
 }
 
 function createRenderer(canvas) {
   try {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(canvas.clientWidth || 800, canvas.clientHeight || 600, false);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.1;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     return renderer;
   } catch (error) {
@@ -370,63 +244,141 @@ function createRenderer(canvas) {
   }
 }
 
+function asPosition(value, fallback) {
+  return Array.isArray(value) && value.length === 3 ? value : fallback;
+}
+
 export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) {
-  const heroAsset = selectRuntimeAsset(manifest);
-  const runtimeAssetId = heroAsset?.id ?? 'hero';
-  const heroSpawn = heroAsset?.consumerOverrides?.spawn ?? [-2.4, 0, 1.2];
-  const heroDisplayHeight = heroAsset?.consumerOverrides?.display_height ?? 1.72;
-  const state = { x: heroSpawn[0], z: heroSpawn[2], speed: 2.7, animation: 'Idle', loadedClips: 0, textureRefs: 0, lod: null, lastQa: null };
+  const query = new URLSearchParams(window.location.search);
+  const debugFallback = query.get('debugFallback') === '1';
+  const index = manifest.game_index ?? {};
+  const packProvenanceValid = isMcpAssetPack(index);
+  const assetIds = resolveSceneAssetIds(index);
+  const assets = new Map((manifest.assets ?? []).map((asset) => [asset.id, asset]));
+  const findAsset = (id) => assets.get(id);
+  const heroAsset = findAsset(assetIds.hero);
+  const enemyAsset = findAsset(assetIds.enemies[0]);
+  const environmentAssets = assetIds.environment.map(findAsset).filter(Boolean);
+  const altarAsset = findAsset(assetIds.altar);
+  const sealAsset = findAsset(assetIds.seal);
+  const sceneConfig = index.scene ?? {};
+  const defaultPositions = {
+    hero: [-6.1, 0, 4.2],
+    enemy: [0.2, 0, -0.2],
+    altar: [4.8, 0, -2.8],
+    gate: [6.8, 0, -4.3],
+    seal1: [-3.9, 0.55, 2.5],
+    seal2: [-0.7, 0.55, -1.9],
+    seal3: [2.5, 0.55, 2.8],
+  };
+  const points = { ...defaultPositions, ...(sceneConfig.spawn_points ?? {}) };
+  const heroSpawn = asPosition(points.hero, placementFor(heroAsset, { position: defaultPositions.hero }).position);
+  const enemySpawn = asPosition(points.enemy, placementFor(enemyAsset, { position: defaultPositions.enemy }).position);
+  const altarPosition = asPosition(points.altar, placementFor(altarAsset, { position: defaultPositions.altar }).position);
+  const gatePosition = asPosition(points.gate, defaultPositions.gate);
+  const sealPositions = [asPosition(points.seal1, defaultPositions.seal1), asPosition(points.seal2, defaultPositions.seal2), asPosition(points.seal3, defaultPositions.seal3)];
+  const backdropUri = sceneConfig.backdrop?.uri;
+  const state = { x: heroSpawn[0], z: heroSpawn[2], speed: 3.15, animation: 'idle', loadedClips: 0, textureRefs: 0, lod: null, lastQa: null, fallbackCount: 0, loadedAssetCount: 0, loadedDistinctAssetCount: 0, backdropReady: !backdropUri, fps: 0 };
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(COLORS.ink);
-  scene.fog = new THREE.Fog(COLORS.ink, 7, 18);
-  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 50);
-  camera.position.set(-5.1, 4.7, 6.4);
+  scene.background = new THREE.Color(0x071016);
+  scene.fog = new THREE.FogExp2(0x0b1a20, 0.035);
+  const camera = new THREE.PerspectiveCamera(54, 1, 0.1, 80);
+  const cameraOffset = new THREE.Vector3(7, 7.5, 11);
+  const cameraFocus = new THREE.Vector3();
+  const cameraDestination = new THREE.Vector3();
+  camera.position.copy(cameraOffset);
   const rendererResult = createRenderer(canvas);
   const renderer = rendererResult.error ? null : rendererResult;
   if (!renderer) viewport.classList.add('no-webgl');
-
-  addRoom(scene);
   setupLights(scene);
+  const backdropTask = backdropUri ? new Promise((resolve, reject) => {
+    new THREE.TextureLoader().load(backdropUri, (texture) => {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      scene.background = texture;
+      state.backdropReady = true;
+      callbacks.onRuntimeMetrics?.(state);
+      resolve(texture);
+    }, undefined, (error) => {
+      state.backdropError = String(error?.message || error || 'MCP backdrop load failed');
+      reject(error);
+    });
+  }) : Promise.resolve();
+
   const hero = new THREE.Group();
-  hero.name = 'hero-runtime';
+  hero.name = 'nyra-forge-warden-runtime';
   hero.position.set(state.x, 0, state.z);
-  const heroProxy = makeCharacterProxy();
-  hero.add(heroProxy);
+  const heroFallback = debugFallback ? makeDebugFallback('character', 'nyra-forge-warden') : new THREE.Group();
+  hero.add(heroFallback);
   scene.add(hero);
 
-  const enemy = makeEnemy();
-  const enemyOrigin = { x: 2.35, z: -2.25 };
-  enemy.position.set(enemyOrigin.x, 0, enemyOrigin.z);
+  const enemy = new THREE.Group();
+  enemy.name = 'ash-sentinel-runtime';
+  enemy.position.fromArray(enemySpawn);
+  const enemyFallback = debugFallback ? makeDebugFallback('enemy', 'ash-sentinel') : new THREE.Group();
+  enemy.add(enemyFallback);
   scene.add(enemy);
-  const interactive = [];
-  const { console: signalConsole } = addProps(scene, interactive);
-  const collectibles = addMissionCollectibles(scene);
-  const mixers = [];
-  const lodControllers = [];
+
+  const altar = new THREE.Group();
+  altar.name = 'forge-heart-altar-runtime';
+  altar.position.fromArray(altarPosition);
+  const altarFallback = debugFallback ? makeDebugFallback('prop', 'forge-heart-altar') : new THREE.Group();
+  altar.add(altarFallback);
+  scene.add(altar);
+
+  const gate = new THREE.Group();
+  gate.name = 'forge-gate-interaction-volume';
+  gate.position.fromArray(gatePosition);
+  scene.add(gate);
+
+  const pickups = sealPositions.map((position, index) => {
+    const root = new THREE.Group();
+    root.name = `ember-seal-${index + 1}`;
+    root.position.fromArray(position);
+    const fallback = debugFallback ? makeDebugFallback('prop', 'ember-seal') : new THREE.Group();
+    root.add(fallback);
+    scene.add(root);
+    return { id: `ember-seal-${index + 1}`, assetId: assetIds.seal, kind: 'seal', position, root, fallback, collected: false, baseY: position[1] };
+  });
+
+  const assetRoots = new Map();
+  const obstacles = [];
+  const rawColliders = sceneConfig.colliders ?? environmentAssets.flatMap((asset) => asset.consumerOverrides?.colliders ?? asset.colliders ?? []);
+  for (const collider of rawColliders) {
+    if (collider?.blocking === false) continue;
+    const position = asPosition(collider.position, [0, 0, 0]);
+    const halfExtents = Array.isArray(collider.half_extents) ? collider.half_extents : null;
+    obstacles.push({ x: position[0], z: position[2], radius: Number(collider.radius) > 0 ? Number(collider.radius) : halfExtents ? Math.max(halfExtents[0], halfExtents[2]) : 0.7 });
+  }
+
   const keys = new Set();
   const clock = new THREE.Clock();
+  const audio = createProceduralAudio();
+  let mission = createMissionState();
   let disposed = false;
-  let pulse = 0;
-  const mission = {
-    phase: 'ready',
-    score: 0,
-    collected: 0,
-    total: collectibles.length,
-    remainingSeconds: GAME_RULES.timeLimitSeconds,
-    reason: 'Collect every signal core before the timer expires.',
-  };
+  let packReady = false;
+  let damageCooldown = 0;
+  let attackCooldown = 0;
+  let dodgeCooldown = 0;
+  let dodgeRemaining = 0;
+  let enemyPatrolTime = 0;
+  let animationOverride = null;
+  let heroController = null;
+  let enemyController = null;
+  const animationControllers = [];
+  const lodControllers = [];
+  const installedAssetIds = new Set();
+  const loadTasks = [];
   let lastGameStateSignature = '';
+  let frameCount = 0;
+  let frameWindowSeconds = 0;
 
   function getGameState() {
-    return {
-      ...mission,
-      remainingSeconds: Math.max(0, Math.ceil(mission.remainingSeconds)),
-    };
+    return { ...mission, remainingSeconds: Math.max(0, Math.ceil(mission.remainingSeconds)), collected: mission.seals, total: mission.sealTotal };
   }
 
   function emitGameState(force = false) {
     const snapshot = getGameState();
-    const signature = `${snapshot.phase}:${snapshot.score}:${snapshot.collected}:${snapshot.remainingSeconds}:${snapshot.reason}`;
+    const signature = `${snapshot.phase}:${snapshot.score}:${snapshot.seals}:${snapshot.health}:${Math.round(snapshot.stamina)}:${snapshot.gateUnlocked}:${snapshot.heartIgnited}:${snapshot.remainingSeconds}:${snapshot.reason}:${snapshot.enemyMode}`;
     if (force || signature !== lastGameStateSignature) {
       lastGameStateSignature = signature;
       callbacks.onGameState?.(snapshot);
@@ -434,12 +386,16 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
   }
 
   function resetMissionItems() {
-    collectibles.forEach((item) => {
-      item.visible = true;
-      item.userData.collected = false;
-      item.position.y = item.userData.baseY;
-      item.rotation.set(0, 0, 0);
+    pickups.forEach((pickup) => {
+      pickup.collected = false;
+      pickup.root.visible = true;
+      pickup.root.position.y = pickup.baseY;
+      pickup.root.rotation.set(0, 0, 0);
     });
+    gate.userData.open = false;
+    enemy.visible = true;
+    enemy.position.fromArray(enemySpawn);
+    altar.rotation.y = 0;
   }
 
   function resetPlayer() {
@@ -450,163 +406,225 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
   }
 
   function startMission() {
+    if (!debugFallback && (!packProvenanceValid || !packReady)) {
+      callbacks.onInteraction?.({ message: 'MCP asset pack is not ready. Generate and hand off the pack through the public MCP tool.', active: false });
+      callbacks.onPackState?.({ ready: false, debugFallback, provenanceValid: packProvenanceValid, reason: 'mcp-pack-required' });
+      return false;
+    }
     resetPlayer();
     resetMissionItems();
-    mission.phase = 'playing';
-    mission.score = 0;
-    mission.collected = 0;
-    mission.remainingSeconds = GAME_RULES.timeLimitSeconds;
-    mission.reason = 'Collect every signal core before the timer expires.';
-    callbacks.onInteraction?.({ message: 'Mission started · recover the signal cores', active: true });
+    mission = { ...createMissionState(), phase: 'playing', objective: nextObjective(createMissionState()), reason: 'Find the three seals, then wake the last forge.' };
+    damageCooldown = 0;
+    attackCooldown = 0;
+    dodgeCooldown = 0;
+    dodgeRemaining = 0;
+    animationOverride = null;
+    audio.start();
+    callbacks.onInteraction?.({ message: 'The forge remembers your footsteps.', active: true });
     emitGameState(true);
+    return true;
   }
-
-  function finishMission(outcome) {
-    mission.phase = outcome.phase;
-    mission.reason = outcome.reason;
-    callbacks.onInteraction?.({ message: outcome.reason, active: outcome.phase === 'won' });
-    emitGameState(true);
-  }
-
-  const obstacles = [
-    { x: 2.8, z: -1.75, halfX: 0.55, halfZ: 0.55 },
-    { x: -3.8, z: -2.25, halfX: 0.5, halfZ: 0.5 },
-  ];
 
   const setAssetUpdate = (id, update) => callbacks.onAssetUpdate?.({ id, ...update });
-  if (heroAsset?.uri) {
-    setAssetUpdate(runtimeAssetId, { status: 'loading', label: 'loading sample GLB' });
-    const loader = new GLTFLoader();
-    loader.load(heroAsset.uri, (gltf) => {
-      if (disposed) return;
-      const model = gltf.scene;
-      state.loadedClips = gltf.animations.length;
-      model.traverse((node) => {
-        if (node.isMesh) {
-          node.castShadow = true;
-          node.receiveShadow = true;
-        }
-      });
-      const box = new THREE.Box3().setFromObject(model);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-      if (size.y > 0) model.scale.setScalar(heroDisplayHeight / size.y);
-      const adjustedBox = new THREE.Box3().setFromObject(model);
-      model.position.y -= adjustedBox.min.y;
-      const lodMapping = mapManifestLods(model, heroAsset);
-      lodControllers.push(...lodMapping.lods);
-      for (const lod of lodMapping.lods) lod.update(camera);
-      const rawQa = inspectThreeModel(model, THREE, { ...heroAsset.expected, animationCount: gltf.animations.length });
-      const qa = {
-        ...rawQa,
-        lod: lodMapping.qa,
-        warnings: [...rawQa.warnings, ...lodMapping.warnings],
-      };
-      if (lodMapping.warnings.length > 0 && qa.status === 'pass') qa.status = 'warning';
-      state.lod = lodMapping.qa;
-      state.lastQa = qa;
-      state.textureRefs = rawQa.textureNames.length;
-      hero.remove(heroProxy);
-      hero.add(model);
-      const mixer = new THREE.AnimationMixer(model);
-      mixers.push(mixer);
-      const idle = gltf.animations.find((clip) => /idle/i.test(clip.name)) ?? gltf.animations[0];
-      if (idle) mixer.clipAction(idle).play();
-      setAssetUpdate(runtimeAssetId, {
-        status: qa.status,
-        label: qa.status === 'pass' ? 'sample GLB loaded' : 'sample GLB loaded with QA notes',
-        details: qa,
-      });
-      callbacks.onRuntimeMetrics?.(state);
-    }, (event) => {
-      const progress = event.total ? Math.round((event.loaded / event.total) * 100) : null;
-      callbacks.onAssetProgress?.({ id: runtimeAssetId, progress });
-    }, () => {
-      heroProxy.visible = true;
-      setAssetUpdate(runtimeAssetId, {
-        status: 'fallback',
-        label: 'remote GLB unavailable · proxy active',
-        details: { warnings: ['Remote sample GLB could not be fetched; the procedural proxy keeps the slice playable.'] },
-      });
-      callbacks.onRuntimeMetrics?.(state);
-    });
-  } else {
-    setAssetUpdate(runtimeAssetId, { status: 'fallback', label: 'proxy active · no GLB uri configured' });
-  }
 
-  for (const asset of manifest.assets ?? []) {
-    if (asset.id === 'hero') continue;
-    if (asset.source === 'procedural') {
-      setAssetUpdate(asset.id, { status: 'static', label: 'procedural preview active', details: { counts: { meshes: 1 } } });
+  async function installAsset(asset, parent, fallback, options = {}) {
+    if (!asset?.uri) {
+      state.fallbackCount += 1;
+      setAssetUpdate(asset?.id ?? options.id, { status: debugFallback ? 'fallback' : 'error', label: debugFallback ? 'explicit debug fallback' : 'MCP output GLB missing', details: { warnings: [debugFallback ? 'Visible fallback is explicitly enabled for debug.' : 'Release mode does not substitute visible assets.'] } });
+      return null;
+    }
+    setAssetUpdate(asset.id, { status: 'loading', label: 'loading MCP-generated GLB' });
+    try {
+      const runtimeAsset = options.ignorePlacement ? { ...asset, consumerOverrides: { ...asset.consumerOverrides, placement: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, spawn: [0, 0, 0] } } : asset;
+      const loaded = await loadAssetModel({ asset: runtimeAsset, mapLods: mapManifestLods, camera });
+      if (disposed) return null;
+      if (fallback?.parent === parent) parent.remove(fallback);
+      if (options.position) loaded.model.position.fromArray(options.position);
+      parent.add(loaded.model);
+      animationControllers.push(loaded.animations);
+      lodControllers.push(...loaded.lodControllers);
+      state.loadedClips += loaded.gltf.animations.length;
+      state.textureRefs += loaded.qa.textureNames.length;
+      state.loadedAssetCount += 1;
+      installedAssetIds.add(asset.id);
+      state.loadedDistinctAssetCount = installedAssetIds.size;
+      if (asset.id === heroAsset?.id) {
+        heroController = loaded.animations;
+        state.lod = loaded.qa.lod;
+        state.lastQa = loaded.qa;
+      }
+      if (asset.id === enemyAsset?.id) enemyController = loaded.animations;
+      setAssetUpdate(asset.id, { status: loaded.qa.status, label: asset.category === 'creature' ? 'creature GLB active · procedural motion' : 'generated GLB active', details: loaded.qa });
+      callbacks.onRuntimeMetrics?.(state);
+      return loaded;
+    } catch (error) {
+      state.fallbackCount += 1;
+      setAssetUpdate(asset.id, { status: debugFallback ? 'fallback' : 'error', label: debugFallback ? 'explicit debug fallback' : 'MCP output GLB failed', details: { warnings: [String(error.message || error)] } });
+      callbacks.onRuntimeMetrics?.(state);
+      return null;
     }
   }
 
+  const queueAsset = (...args) => loadTasks.push(installAsset(...args));
+  queueAsset(heroAsset, hero, heroFallback, { ignorePlacement: true });
+  queueAsset(enemyAsset, enemy, enemyFallback, { ignorePlacement: true });
+  for (const asset of environmentAssets) {
+    const root = new THREE.Group();
+    root.name = `${asset.id}-environment-runtime`;
+    scene.add(root);
+    assetRoots.set(asset.id, root);
+    queueAsset(asset, root, null);
+  }
+  queueAsset(altarAsset, altar, altarFallback, { ignorePlacement: true });
+  for (const pickup of pickups) queueAsset(sealAsset, pickup.root, pickup.fallback, { ignorePlacement: true });
+
+  const requiredAssetIds = new Set([heroAsset?.id, enemyAsset?.id, ...environmentAssets.map((asset) => asset.id), altarAsset?.id, sealAsset?.id].filter(Boolean));
+  Promise.allSettled([...loadTasks, backdropTask]).then(() => {
+    packReady = packProvenanceValid && state.backdropReady && [...requiredAssetIds].every((id) => installedAssetIds.has(id));
+    if (debugFallback) packReady = true;
+    callbacks.onPackState?.({ ready: packReady, debugFallback, provenanceValid: packProvenanceValid, loaded: installedAssetIds.size, required: requiredAssetIds.size, reason: packReady ? (debugFallback ? 'debug-fallback' : 'mcp-pack-loaded') : 'mcp-pack-required' });
+  });
+
   function canMoveTo(x, z) {
-    if (x < -5.25 || x > 5.25 || z < -3.35 || z > 3.25) return false;
-    return !obstacles.some((obstacle) => Math.abs(x - obstacle.x) < obstacle.halfX + 0.4 && Math.abs(z - obstacle.z) < obstacle.halfZ + 0.4);
+    const bounds = sceneConfig.bounds ?? { min_x: -8, max_x: 8, min_z: -6, max_z: 6 };
+    if (x < bounds.min_x || x > bounds.max_x || z < bounds.min_z || z > bounds.max_z) return false;
+    return !obstacles.some((obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.radius + 0.4);
+  }
+
+  function setAnimation(name, duration = 0) {
+    state.animation = name;
+    animationOverride = duration > 0 ? { name, remaining: duration } : null;
   }
 
   function triggerInteraction(force = false) {
     if (mission.phase !== 'playing') {
-      callbacks.onInteraction?.({ message: 'Start the mission first', active: false });
+      callbacks.onInteraction?.({ message: 'Enter the mission first.', active: false });
       return;
     }
-    let closest = null;
-    let closestDistance = Infinity;
-    for (const item of interactive) {
-      const distance = Math.hypot(item.position.x + hero.position.x * 0 - hero.position.x, item.position.z - hero.position.z);
-      if (distance < closestDistance) { closest = item; closestDistance = distance; }
-    }
-    if (!closest || (!force && closestDistance > 1.8)) {
-      callbacks.onInteraction?.({ message: 'No interactable in range', active: false });
+    const gateDistance = Math.hypot(gate.position.x - hero.position.x, gate.position.z - hero.position.z);
+    const altarDistance = Math.hypot(altar.position.x - hero.position.x, altar.position.z - hero.position.z);
+    const gateInRange = gateDistance <= GAME_RULES.interactionRadius;
+    const altarInRange = altarDistance <= GAME_RULES.interactionRadius;
+    if ((force || gateInRange || altarInRange) && gateDistance <= altarDistance) {
+      const result = interactWithGate(mission, force || gateDistance <= GAME_RULES.interactionRadius);
+      mission = result.state;
+      if (result.event?.type === 'gate-unlocked') {
+        gate.userData.open = true;
+        audio.gate();
+      }
+      callbacks.onInteraction?.({ message: mission.reason, active: Boolean(result.event), id: 'forge-gate', distance: gateDistance });
+      emitGameState(true);
       return;
     }
-    pulse = 1;
-    signalConsole.children.forEach((child) => {
-      if (child.isMesh && child.material?.emissive) child.material.emissive.setHex(COLORS.amber);
-    });
-    callbacks.onInteraction?.({ message: 'Signal console synced', active: true, id: closest.userData.interactionId, distance: closestDistance });
+    if (altarInRange || force) {
+      const result = igniteForge(mission, force || altarDistance <= GAME_RULES.interactionRadius);
+      mission = result.state;
+      if (result.event?.type === 'victory') {
+        altar.rotation.y = Math.PI / 4;
+        audio.win();
+      }
+      callbacks.onInteraction?.({ message: mission.reason, active: Boolean(result.event), id: 'forge-heart', distance: altarDistance });
+      emitGameState(true);
+      return;
+    }
+    callbacks.onInteraction?.({ message: 'The forge gives no answer here.', active: false });
   }
 
-  function restartMission() {
-    startMission();
+  function attack() {
+    if (mission.phase !== 'playing' || attackCooldown > 0) return;
+    attackCooldown = GAME_RULES.attackCooldownSeconds;
+    setAnimation('attack', 0.42);
+    const distance = Math.hypot(enemy.position.x - hero.position.x, enemy.position.z - hero.position.z);
+    const result = applyPulseAttack(mission, distance <= GAME_RULES.attackRadius);
+    mission = result.state;
+    audio.attack();
+    if (result.defeated) enemy.visible = false;
+    callbacks.onInteraction?.({ message: result.hit ? mission.reason : 'The pulse misses the sentinel.', active: result.hit });
+    emitGameState(true);
+  }
+
+  function dodge() {
+    if (mission.phase !== 'playing' || dodgeCooldown > 0) return false;
+    const result = performDodge(mission);
+    if (!result.accepted) {
+      callbacks.onInteraction?.({ message: 'Not enough stamina to dodge.', active: false });
+      return false;
+    }
+    mission = result.state;
+    dodgeCooldown = GAME_RULES.dodgeCooldownSeconds;
+    dodgeRemaining = GAME_RULES.dodgeInvulnerabilitySeconds;
+    setAnimation('dodge', GAME_RULES.dodgeInvulnerabilitySeconds);
+    callbacks.onInteraction?.({ message: mission.reason, active: true });
+    emitGameState(true);
+    return true;
+  }
+
+  function advanceEnemy(delta) {
+    if (!enemy.visible || mission.enemyHealth <= 0 || mission.phase !== 'playing') return;
+    enemyPatrolTime += delta;
+    const dx = hero.position.x - enemy.position.x;
+    const dz = hero.position.z - enemy.position.z;
+    const distance = Math.hypot(dx, dz);
+    const detection = enemyPerceptionDistance(mission.stealth);
+    if (distance <= detection) {
+      mission.enemyMode = 'chase';
+      const speed = GAME_RULES.enemySpeed * delta * (mission.sprinting ? 1.12 : 1);
+      enemy.position.x += (dx / Math.max(distance, 0.001)) * speed;
+      enemy.position.z += (dz / Math.max(distance, 0.001)) * speed;
+      enemy.rotation.y = Math.atan2(dx, dz);
+    } else {
+      mission.enemyMode = 'patrol';
+      const targetX = enemySpawn[0] + Math.sin(enemyPatrolTime * 0.44) * 2.2;
+      const targetZ = enemySpawn[2] + Math.cos(enemyPatrolTime * 0.31) * 1.5;
+      enemy.position.x += (targetX - enemy.position.x) * delta * 0.85;
+      enemy.position.z += (targetZ - enemy.position.z) * delta * 0.85;
+    }
+    if (enemyController?.mixer) enemyController.play(mission.enemyMode === 'chase' ? 'move' : 'idle');
+    enemy.children.at(-1)?.rotation.set(0, 0, Math.sin(enemyPatrolTime * 4.5) * (mission.enemyMode === 'chase' ? 0.04 : 0.08));
+    if (distance <= GAME_RULES.enemyContactRadius && damageCooldown <= 0) {
+      mission = applyEnemyContact(mission);
+      damageCooldown = GAME_RULES.damageCooldownSeconds;
+      if (mission.phase === 'lost') setAnimation('death'); else setAnimation('hit', 0.3);
+      audio.hit();
+      callbacks.onInteraction?.({ message: mission.reason, active: false });
+      emitGameState(true);
+    }
   }
 
   function advanceMission(delta) {
     const elapsed = clock.elapsedTime;
-    enemy.position.x = enemyOrigin.x + Math.sin(elapsed * 0.8) * 1.1;
-    enemy.position.z = enemyOrigin.z + Math.cos(elapsed * 1.1) * 0.28;
-    enemy.position.y = Math.sin(elapsed * 2.2) * 0.045;
-    collectibles.forEach((item, index) => {
-      if (!item.visible) return;
-      item.rotation.y += delta * (1.8 + index * 0.15);
-      item.rotation.z = Math.sin(elapsed * 2.4 + index) * 0.08;
-      item.position.y = item.userData.baseY + Math.sin(elapsed * 2.8 + index * 0.8) * 0.055;
+    pickups.forEach((pickup, index) => {
+      if (!pickup.root.visible) return;
+      pickup.root.rotation.y += delta * (1.2 + index * 0.08);
+      pickup.root.position.y = pickup.baseY + Math.sin(elapsed * 2 + index) * 0.08;
     });
     if (mission.phase !== 'playing') return;
-
-    mission.remainingSeconds = Math.max(0, mission.remainingSeconds - delta);
-    for (const item of collectibles) {
-      if (!item.visible || item.userData.collected) continue;
-      const distance = Math.hypot(item.position.x - hero.position.x, item.position.z - hero.position.z);
-      if (distance <= GAME_RULES.collectibleRadius) {
-        item.visible = false;
-        item.userData.collected = true;
-        mission.collected += 1;
-        mission.score += GAME_RULES.pointsPerCollectible;
-        callbacks.onInteraction?.({ message: `Signal core secured · ${mission.collected}/${mission.total}`, active: true });
+    mission = advanceTimer(mission, delta);
+    mission = spendSprintStamina(mission, delta, mission.sprinting);
+    mission = regenerateStamina(mission, delta, Boolean(animationOverride));
+    damageCooldown = Math.max(0, damageCooldown - delta);
+    attackCooldown = Math.max(0, attackCooldown - delta);
+    dodgeCooldown = Math.max(0, dodgeCooldown - delta);
+    if (dodgeRemaining > 0) {
+      dodgeRemaining = Math.max(0, dodgeRemaining - delta);
+      if (dodgeRemaining === 0) mission = finishDodge(mission);
+    }
+    for (const pickup of pickups) {
+      if (pickup.collected || !pickup.root.visible) continue;
+      const distance = Math.hypot(pickup.root.position.x - hero.position.x, pickup.root.position.z - hero.position.z);
+      if (distance > GAME_RULES.pickupRadius) continue;
+      const result = collectPickup(mission, pickup);
+      mission = result.state;
+      if (result.event?.type === 'seal-collected') {
+        pickup.collected = true;
+        pickup.root.visible = false;
+        audio.seal();
+        callbacks.onInteraction?.({ message: mission.reason, active: true });
         emitGameState(true);
       }
     }
-    const enemyHit = Math.hypot(enemy.position.x - hero.position.x, enemy.position.z - hero.position.z) <= GAME_RULES.dangerRadius;
-    const outcome = evaluateGameOutcome({
-      collected: mission.collected,
-      total: mission.total,
-      remainingSeconds: mission.remainingSeconds,
-      enemyHit,
-    });
-    if (outcome) finishMission(outcome);
-    else emitGameState();
+    advanceEnemy(delta);
+    emitGameState();
   }
 
   function resize() {
@@ -620,47 +638,74 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
   function animate() {
     if (disposed) return;
     const delta = Math.min(clock.getDelta(), 0.05);
-    const movement = new THREE.Vector3(
-      (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0),
-      0,
-      (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0),
-    );
-    if (mission.phase === 'playing' && movement.lengthSq() > 0) {
-      movement.normalize().multiplyScalar(state.speed * delta);
+    const movement = new THREE.Vector3((keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0), 0, (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0));
+    const hasMovement = movement.lengthSq() > 0;
+    if (mission.phase === 'playing' && hasMovement) {
+      mission.stealth = keys.has('control');
+      const sprinting = keys.has('shift') && !mission.stealth && mission.stamina > 0;
+      mission.sprinting = sprinting;
+      movement.normalize().multiplyScalar(state.speed * (sprinting ? 1.65 : mission.stealth ? 0.54 : 1) * delta);
+      if (mission.dodging) movement.multiplyScalar(1.8);
       const nextX = state.x + movement.x;
       const nextZ = state.z + movement.z;
       if (canMoveTo(nextX, state.z)) state.x = nextX;
       if (canMoveTo(state.x, nextZ)) state.z = nextZ;
       hero.position.set(state.x, 0, state.z);
-      state.animation = 'Walk';
+      if (!animationOverride) setAnimation(sprinting ? 'run' : 'move');
       callbacks.onPlayerMove?.(state);
-    } else {
-      state.animation = 'Idle';
+      hero.rotation.y = Math.atan2(movement.x, movement.z);
+    } else if (mission.phase === 'playing') {
+      mission.sprinting = false;
+      mission.stealth = keys.has('control');
+      if (!animationOverride) setAnimation('idle');
     }
-    heroProxy.rotation.y = movement.lengthSq() > 0 ? Math.atan2(movement.x, movement.z) : heroProxy.rotation.y;
+    if (mission.dodging && hasMovement) {
+      const dash = movement.clone().normalize().multiplyScalar(GAME_RULES.dodgeDistance * delta / GAME_RULES.dodgeInvulnerabilitySeconds);
+      const nextX = state.x + dash.x;
+      const nextZ = state.z + dash.z;
+      if (canMoveTo(nextX, state.z)) state.x = nextX;
+      if (canMoveTo(state.x, nextZ)) state.z = nextZ;
+      hero.position.set(state.x, 0, state.z);
+    }
     advanceMission(delta);
-    pulse = Math.max(0, pulse - delta * 1.8);
-    if (pulse === 0) {
-      signalConsole.children.forEach((child) => {
-        if (child.isMesh && child.material?.emissive) child.material.emissive.setHex(COLORS.cyan);
-      });
+    if (animationOverride) {
+      animationOverride.remaining -= delta;
+      if (animationOverride.remaining <= 0) animationOverride = null;
     }
-    for (const mixer of mixers) mixer.update(delta);
+    for (const controller of animationControllers) {
+      if (controller === heroController) controller.play(state.animation === 'run' || state.animation === 'move' ? 'move' : state.animation === 'idle' ? 'idle' : state.animation);
+      controller.update(delta);
+    }
     for (const lod of lodControllers) lod.update(camera);
-    camera.position.lerp(new THREE.Vector3(state.x - 3.0, 4.0, state.z + 5.2), 0.055);
-    camera.lookAt(state.x, 0.8, state.z - 0.15);
-    if (renderer) renderer.render(scene, camera);
+    cameraFocus.set(state.x * 0.15, 0.8, state.z * 0.15 - 1);
+    cameraDestination.copy(cameraFocus).add(cameraOffset);
+    camera.position.lerp(cameraDestination, 0.08);
+    camera.lookAt(cameraFocus);
+    frameCount += 1;
+    frameWindowSeconds += delta;
+    if (frameWindowSeconds >= 0.5) {
+      state.fps = Math.round(frameCount / frameWindowSeconds);
+      frameCount = 0;
+      frameWindowSeconds = 0;
+      callbacks.onRuntimeMetrics?.(state);
+    }
+    if (renderer) {
+      renderer.render(scene, camera);
+      callbacks.onPerformance?.({ drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, fps: state.fps });
+      requestAnimationFrame(animate);
+    }
     callbacks.onAnimation?.(state.animation);
-    if (renderer) requestAnimationFrame(animate);
   }
 
   const onKeyDown = (event) => {
     const key = event.key.toLowerCase();
-    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'control'].includes(key)) {
       keys.add(key);
       event.preventDefault();
     }
     if (key === 'e') triggerInteraction(false);
+    if (key === ' ') { attack(); event.preventDefault(); }
+    if (key === 'q' || key === 'x') { dodge(); event.preventDefault(); }
   };
   const onKeyUp = (event) => keys.delete(event.key.toLowerCase());
   window.addEventListener('keydown', onKeyDown);
@@ -671,11 +716,48 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
   emitGameState(true);
   callbacks.onReady?.({ engine: renderer ? 'WebGL' : 'DOM fallback', renderer: renderer?.info?.render?.name ?? 'WebGLRenderer' });
 
+  const testCommand = (command, value) => {
+    if (!query.has('e2e')) return false;
+    if (command === 'teleport') {
+      const target = value === 'enemy' ? enemy.position.toArray() : value === 'gate' ? gate.position.toArray() : value === 'altar' ? altar.position.toArray() : value === 'seal1' ? sealPositions[0] : value === 'seal2' ? sealPositions[1] : value === 'seal3' ? sealPositions[2] : null;
+      if (!target) return false;
+      state.x = target[0];
+      state.z = target[2];
+      hero.position.set(state.x, 0, state.z);
+      return true;
+    }
+    if (command === 'collect') {
+      const target = pickups.find((pickup) => !pickup.collected);
+      if (!target) return false;
+      state.x = target.position[0];
+      state.z = target.position[2];
+      hero.position.set(state.x, 0, state.z);
+      advanceMission(0.016);
+      return true;
+    }
+    if (command === 'attack') { attackCooldown = 0; attack(); return true; }
+    if (command === 'damage') { damageCooldown = 0; mission = applyEnemyContact(mission); emitGameState(true); return true; }
+    if (command === 'interact') { triggerInteraction(true); return true; }
+    if (command === 'win') {
+      while (mission.seals < mission.sealTotal) { const target = pickups.find((pickup) => !pickup.collected); if (!target) break; target.collected = true; target.root.visible = false; mission = collectPickup(mission, { kind: 'seal', collected: false }).state; }
+      mission = { ...mission, enemyHealth: 0, objective: nextObjective({ ...mission, enemyHealth: 0 }) };
+      enemy.visible = false;
+      mission = interactWithGate(mission, true).state;
+      mission = igniteForge(mission, true).state;
+      emitGameState(true);
+      return true;
+    }
+    return false;
+  };
+
   return {
-    reset: restartMission,
+    reset: startMission,
     start: startMission,
-    restart: restartMission,
+    restart: startMission,
     interact: () => triggerInteraction(true),
+    attack,
+    dodge,
+    testCommand,
     getState: getGameState,
     dispose() {
       disposed = true;

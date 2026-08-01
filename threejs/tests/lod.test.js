@@ -31,7 +31,7 @@ test('maps manifest.mesh.lods into one THREE.LOD without duplicate scene nodes',
   assert.equal(result.lods.length, 1);
   assert.equal(result.lods[0].isLOD, true);
   assert.deepEqual(result.lods[0].levels.map(({ object }) => object.name), ['LOD0', 'LOD1', 'LOD2']);
-  assert.deepEqual(result.lods[0].levels.map(({ distance }) => distance), [0, 10, 20]);
+  assert.deepEqual(result.lods[0].levels.map(({ distance }) => distance), [0, 6, 12]);
   assert.equal(root.children.filter((child) => child.name.startsWith('LOD')).length, 0);
   assert.equal(root.children.filter((child) => child.isLOD).length, 1);
   assert.equal(result.qa.duplicateRenderNodes, 0);

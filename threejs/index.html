@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#090b16" />
-    <title>Signal Run / Hunyuan3D Three.js</title>
+    <title>Echoes of the Last Forge</title>
   </head>
   <body>
     <div id="app">
@@ -12,8 +12,8 @@
         <div class="brand-lockup">
           <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
           <div>
-            <div class="eyebrow">HUNYUAN3D PIPELINE / GAME SLICE</div>
-            <h1>Signal Run</h1>
+            <div class="eyebrow">HUNYUAN3D MCP ASSET PACK / PLAYABLE SLICE</div>
+            <h1>Echoes of the Last Forge</h1>
           </div>
         </div>
         <div class="topbar-meta">
@@ -26,20 +26,24 @@
       <main class="workspace">
         <aside class="sidebar left-panel">
           <section class="panel-section intro-section">
-            <div class="section-kicker">MISSION / 01</div>
-            <h2>Recover the signal cores</h2>
-            <p>Move through the validation bay, collect all three cores, and get out before the sentinel closes in.</p>
+            <div class="section-kicker">CHAPTER I / THE LAST FORGE</div>
+            <h2>Relight the heart before the ash wins</h2>
+            <p>Explore the ruined sky-forge, recover three ember seals, break the Ash Sentinel, and wake the forge heart.</p>
           </section>
 
           <section class="panel-section mission-panel">
             <div class="section-heading"><span>Mission status</span><span class="mission-live">LIVE</span></div>
-            <div class="mission-objective" data-testid="game-objective">Recover all signal cores</div>
+            <div class="mission-objective" data-testid="game-objective">Recover ember seals · 0/3</div>
             <div class="mission-stat-grid">
-              <div><span>CORES</span><strong data-testid="collect-count">0 / 3</strong></div>
+              <div><span>SEALS</span><strong data-testid="collect-count">0 / 3</strong></div>
               <div><span>SCORE</span><strong data-testid="game-score">000</strong></div>
-              <div><span>TIME</span><strong><span data-testid="game-timer">60</span><small>s</small></strong></div>
+              <div><span>TIME</span><strong><span data-testid="game-timer">150</span><small>s</small></strong></div>
             </div>
             <div class="mission-progress-track"><span data-testid="mission-progress"></span></div>
+            <div class="health-row"><span>HP <strong data-testid="player-health">100</strong></span><span>GATE <strong data-testid="gate-status">LOCKED</strong></span></div>
+            <div class="health-track"><span data-testid="health-fill"></span></div>
+            <div class="health-row"><span>STAMINA <strong data-testid="player-stamina">100</strong></span><span>HEART <strong data-testid="heart-status">DARK</strong></span></div>
+            <div class="stamina-track"><span data-testid="stamina-fill"></span></div>
           </section>
 
           <section class="panel-section">
@@ -85,32 +89,32 @@
           <div class="viewport" data-testid="viewport">
             <canvas id="game-canvas" aria-label="Three.js vertical slice scene"></canvas>
             <div class="scene-overlay top-left">
-              <span class="overlay-label">ROOM 01</span>
-              <span class="overlay-value">Asset validation bay</span>
+              <span class="overlay-label">SKY-FORGE / CHAMBER 01</span>
+              <span class="overlay-value" data-testid="pack-status">CHECKING MCP PACK</span>
             </div>
             <div class="scene-overlay top-right">
-              <span class="overlay-label">TARGET</span>
-              <span class="overlay-value">1.0 m unit scale</span>
+              <span class="overlay-label">SENTINEL</span>
+              <span class="overlay-value"><b data-testid="enemy-mode">PATROL</b> · HP <b data-testid="enemy-health">100</b></span>
             </div>
             <div class="crosshair" aria-hidden="true"><span></span><span></span></div>
             <div class="scene-overlay bottom-left controls-hint">
-              <span class="key-hint">WASD</span><span>move</span><span class="key-hint">◆</span><span>collect</span><span class="danger-key">!</span><span>avoid sentinel</span>
+              <span class="key-hint">WASD</span><span>move</span><span class="key-hint">SHIFT</span><span>sprint</span><span class="key-hint">CTRL</span><span>quiet</span><span class="key-hint">Q</span><span>dodge</span><span class="key-hint">SPACE</span><span>strike</span><span class="key-hint">E</span><span>interact</span>
             </div>
             <div class="scene-overlay bottom-right interaction-toast" data-testid="interaction-status">Awaiting input</div>
             <div class="mission-overlay" data-testid="start-overlay">
               <div class="mission-card">
-                <div class="section-kicker">NIGHT SHIFT / BAY 01</div>
-                <h2>Signal Run</h2>
-                <p>Three cores are scattered across the bay. Secure them all before the 60-second window closes. Touch the sentinel and the run ends.</p>
-                <button type="button" class="mission-action" data-action="start" data-testid="start-button">Start mission <span>→</span></button>
+                <div class="section-kicker">SKY-FORGE / YEAR 2194</div>
+                <h2>The last forge still remembers you.</h2>
+                <p>Find three ember seals across the broken chamber. Sprint and dodge around the Ash Sentinel, strike its core, open the gate, and ignite the heart.</p>
+                <button type="button" class="mission-action" data-action="start" data-testid="start-button" disabled>Checking MCP asset pack</button>
               </div>
             </div>
             <div class="mission-overlay" data-testid="result-overlay" hidden>
               <div class="mission-card result-card">
                 <div class="section-kicker">MISSION REPORT</div>
-                <h2 data-testid="game-result">RUN COMPLETE</h2>
-                <p data-testid="game-result-copy">All signal cores secured.</p>
-                <button type="button" class="mission-action" data-action="restart" data-testid="restart-button">Run it again <span>↻</span></button>
+                <h2 data-testid="game-result">THE FORGE REMEMBERS</h2>
+                <p data-testid="game-result-copy">The last forge is alive.</p>
+                <button type="button" class="mission-action" data-action="restart" data-testid="restart-button">Return to the depths <span>↻</span></button>
               </div>
             </div>
             <div class="no-webgl-card" data-testid="no-webgl-card" hidden>
@@ -120,8 +124,8 @@
             </div>
           </div>
           <div class="viewport-footer">
-            <div><span class="footer-label">PLAYER</span><span data-testid="player-position">x -2.4 / z 1.2</span></div>
-            <div><span class="footer-label">ANIMATION</span><span data-testid="animation-state">Idle</span></div>
+            <div><span class="footer-label">PLAYER</span><span data-testid="player-position">x -6.2 / z 4.2</span></div>
+            <div><span class="footer-label">ANIMATION</span><span data-testid="animation-state">idle</span></div>
             <div><span class="footer-label">COLLISION</span><span class="status-good" data-testid="collision-state">online</span></div>
           </div>
         </section>
@@ -150,15 +154,17 @@
 
           <section class="panel-section interaction-section">
             <div class="section-heading"><span>Mission control</span><span class="probe-tag">E-01</span></div>
-            <p>The console remains available as an integration probe while the signal cores and sentinel drive the run.</p>
-            <button type="button" class="primary-button" data-action="interact">Trigger console probe <span>↗</span></button>
+            <p>Collect every seal, close with the Sentinel, then use the pulse. The gate opens only after its core is broken.</p>
+            <button type="button" class="primary-button" data-action="attack">Strike sentinel <span>SPACE</span></button>
+            <button type="button" class="ghost-button" data-action="dodge">Dodge through ash <span>Q</span></button>
+            <button type="button" class="ghost-button" data-action="interact">Interact with forge <span>E</span></button>
             <button type="button" class="ghost-button" data-action="toggle-qa">Show last QA details</button>
             <pre class="qa-log" data-testid="qa-log" hidden></pre>
           </section>
 
           <section class="panel-section footer-note">
             <span class="accent-line"></span>
-            <p>Assets are resolved through the manifest. Place local worker outputs in <code>Hunyuan3D-workspace</code> and update only the URI.</p>
+            <p>Release visuals only accept an output pack produced by the public Asset Generation MCP tool. Primitive fallback requires explicit <code>?debugFallback=1</code>.</p>
           </section>
         </aside>
       </main>

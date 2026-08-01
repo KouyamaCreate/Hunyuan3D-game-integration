@@ -9,7 +9,7 @@ Hunyuan3Dの処理済みassetを、同じcanonical `asset_manifest`からThree.j
 - `schemas/`: Asset Generationが管理するcanonical schemaのconsumer snapshot
 - `scripts/test_all.sh`: engine非依存test、Three.js build、Unity静的test
 
-Three.jsの縦切りは小規模ゲーム「Signal Run」として、開始、WASD移動、3個のsignal core収集、60秒タイマー、sentinel危険、スコア、勝敗、再起動を持つ。画面上のheroには実Hunyuan 2mv PBR GLBを外部fixtureとして差し込み、manifestの`mesh.lods`を1つの`THREE.LOD`へ渡す。
+Three.jsの縦切りは小規模action-adventure「Echoes of the Last Forge」です。公開MCP packのrigged Nyra、Ash Sentinel、Last Forge environment、Forge Heart altar、Ember Sealを読み込み、3個のseal収集、戦闘、dodge/stamina、gate解錠、forge点火、timer、勝敗、再起動を持ちます。MCP reference画像をhash検証付きworld backdrop、生成GLBを立体arenaとして使い、manifestの`mesh.lods`を`THREE.LOD`へ渡します。
 
 ## セットアップと検証
 
@@ -19,22 +19,28 @@ npm --prefix threejs install
 ./scripts/test_all.sh
 ```
 
-ブラウザ縦切り:
+実MCP packでブラウザ縦切り:
 
 ```bash
-npm --prefix threejs run dev
+cd threejs
+npm run build:pack-index -- /absolute/path/to/echoes-last-forge-release-v1
+HUNYUAN3D_ASSET_PACK_DIR=/absolute/path/to/echoes-last-forge-release-v1 npm run dev
 ```
+
+`http://localhost:5173/?pack=/generated-pack/game_index.json`を開きます。外部packはread-onlyで配信され、生成GLB・画像はGitへコピーしません。
 
 Unity Editor testとbatch buildはUnity Licensing Clientが利用できる環境で実行します。静的manifest testはUnityなしで実行できます。
 
-実2mv勝利E2E:
+実pack勝利E2E:
 
 ```bash
-HUNYUAN3D_REAL_MV_DIR=/path/to/processed_textured \
-  npm --prefix threejs run test:e2e
+cd threejs
+HUNYUAN3D_ASSET_PACK_DIR=/absolute/path/to/echoes-last-forge-release-v1 \
+HUNYUAN3D_E2E_SCREENSHOT_DIR=/absolute/path/to/qa \
+  npx playwright test tests/real-pack.spec.js
 ```
 
-単一画像2.1と4方向2mvの実Hunyuan3Dアセットについて、PBR texture 2枚を含むBlender処理後GLBをThree.js WebGLへ読み込み、manifest valid / asset pass / QA healthyを確認済みです。Three.jsは`hero`を優先し、存在しない場合は最初のloadable GLBを描画対象にします。同一GLB内の`mesh.lods`（LOD0/1/2）は1つの`THREE.LOD`へmappingし、QAで重複描画0を確認します。実2mvを使うゲーム勝利E2Eは、外部fixtureをrouteするためGLBをrepoへコピーしません。Unity Editor実importはLicensing Client IPC解消後に再検証します。
+実pack E2Eで5種類・7 GLB instance、texture reference 14、fallback 0、Nyra 22 bones/7 clips、収集・戦闘・gate・altar・勝利、console/page error 0を確認済みです。通常俯瞰距離ではLOD2を使い、最終試走は8 draw calls・約51万trianglesでした。Unity Editor実importはLicensing Client IPC解消後に再検証します。
 
 ## 契約
 
