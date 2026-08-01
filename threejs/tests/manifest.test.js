@@ -163,6 +163,7 @@ test('prefers the rigged GLB and merges game-index Three.js overrides', () => {
   assert.equal(runtimeAsset.consumerOverrides.expected.requiresSkeleton, true);
   assert.equal(runtimeAsset.consumerOverrides.display_height, 1.8);
   assert.deepEqual(runtimeAsset.consumerOverrides.placement.position, [1, 0, 2]);
+  assert.deepEqual(runtimeAsset.mesh.lods, []);
 });
 test('keeps Blender runtime helper nodes out of visible rendering', () => {
   assert.equal(isRuntimeHelperNodeName('H3D_NAVMESH_HINT'), true);

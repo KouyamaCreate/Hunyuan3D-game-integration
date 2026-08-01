@@ -93,6 +93,14 @@ function renderGameState(state) {
   setText('[data-testid="heart-status"]', state.heartIgnited ? 'LIT' : 'DARK');
   setText('[data-testid="enemy-mode"]', state.enemyMode.toUpperCase());
   setText('[data-testid="game-objective"]', state.objective);
+  const route = state.gateUnlocked
+    ? 'FORGE HEART · EAST'
+    : state.seals < state.sealTotal
+      ? 'EMBER SEALS · CYAN MARKERS'
+      : state.enemyHealth > 0
+        ? 'SENTINEL · CENTER'
+        : 'GATE · SOUTH-EAST · E';
+  setText('[data-testid="gate-route"]', route);
   setText('[data-testid="game-result"]', state.phase === 'won' ? 'THE FORGE REMEMBERS' : 'THE FORGE WENT DARK');
   setText('[data-testid="game-result-copy"]', state.reason);
   const progress = $('[data-testid="mission-progress"]');

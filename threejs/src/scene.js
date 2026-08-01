@@ -23,6 +23,7 @@ const COLORS = {
   bronze: 0x9a6840,
   ember: 0xff762e,
   cyan: 0x55e8e1,
+  green: 0x6bf0ae,
   ash: 0xc25b4f,
 };
 
@@ -161,6 +162,113 @@ function addCylinder(parent, radius, height, position, meshMaterial, options = {
   return mesh;
 }
 
+const DEFAULT_WALKABLE_REGIONS = Object.freeze([
+  { id: 'west-platform', min_x: -3.8, max_x: 2.35, min_z: -2.15, max_z: 2.45 },
+  { id: 'forge-approach', min_x: 1.8, max_x: 4.05, min_z: -2.85, max_z: -1.15 },
+  { id: 'south-bridge', min_x: 0.8, max_x: 2.4, min_z: -1.85, max_z: -0.75 },
+]);
+
+function regionContains(region, x, z) {
+  return Number.isFinite(region?.min_x)
+    && Number.isFinite(region?.max_x)
+    && Number.isFinite(region?.min_z)
+    && Number.isFinite(region?.max_z)
+    && x >= region.min_x
+    && x <= region.max_x
+    && z >= region.min_z
+    && z <= region.max_z;
+}
+
+function addWalkableStage(scene, regions) {
+  const root = new THREE.Group();
+  root.name = 'last-forge-walkable-stage';
+  const floorMaterial = material(0x1a2b38, { roughness: 0.8, metalness: 0.48 });
+  const edgeMaterial = new THREE.MeshBasicMaterial({ color: COLORS.cyan, transparent: true, opacity: 0.42 });
+  for (const region of regions) {
+    const width = Math.max(0.2, region.max_x - region.min_x);
+    const depth = Math.max(0.2, region.max_z - region.min_z);
+    const center = [(region.min_x + region.max_x) * 0.5, -0.065, (region.min_z + region.max_z) * 0.5];
+    addBox(root, [width, 0.13, depth], center, floorMaterial, { castShadow: false });
+    addBox(root, [width, 0.025, 0.035], [center[0], 0.012, region.min_z], edgeMaterial, { castShadow: false, receiveShadow: false });
+    addBox(root, [width, 0.025, 0.035], [center[0], 0.012, region.max_z], edgeMaterial, { castShadow: false, receiveShadow: false });
+    addBox(root, [0.035, 0.025, depth], [region.min_x, 0.012, center[2]], edgeMaterial, { castShadow: false, receiveShadow: false });
+    addBox(root, [0.035, 0.025, depth], [region.max_x, 0.012, center[2]], edgeMaterial, { castShadow: false, receiveShadow: false });
+  }
+  scene.add(root);
+  return root;
+}
+
+function createWorldLabel(text, color = '#55e8e1') {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = 'rgba(5, 13, 22, 0.88)';
+  context.strokeStyle = color;
+  context.lineWidth = 4;
+  context.beginPath();
+  context.roundRect(8, 8, canvas.width - 16, canvas.height - 16, 18);
+  context.fill();
+  context.stroke();
+  context.fillStyle = color;
+  context.font = '800 34px Inter, sans-serif';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(text, canvas.width / 2, canvas.height / 2);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthTest: false }));
+  sprite.scale.set(2.1, 0.52, 1);
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+function createGateGuide() {
+  const root = new THREE.Group();
+  root.name = 'forge-gate-readable-waypoint';
+  const stone = material(0x263443, { roughness: 0.72, metalness: 0.55 });
+  const bronze = material(0x9a6840, { roughness: 0.5, metalness: 0.72, emissive: 0x33170b, emissiveIntensity: 0.65 });
+  const portalMaterial = new THREE.MeshBasicMaterial({ color: COLORS.cyan, transparent: true, opacity: 0.22, side: THREE.DoubleSide });
+  addBox(root, [0.34, 3.35, 0.7], [-1.04, 1.68, 0], stone, { castShadow: true });
+  addBox(root, [0.34, 3.35, 0.7], [1.04, 1.68, 0], stone, { castShadow: true });
+  addBox(root, [2.42, 0.38, 0.7], [0, 3.34, 0], bronze, { castShadow: true });
+  const portal = addBox(root, [1.72, 2.78, 0.035], [0, 1.52, 0.36], portalMaterial, { castShadow: false, receiveShadow: false });
+  portal.userData.closedScaleY = 1;
+  portal.userData.openScaleY = 0.08;
+  addBox(root, [2.55, 0.06, 0.92], [0, 0.03, 0], bronze, { castShadow: false });
+  const beacon = addCylinder(root, 0.16, 0.2, [0, 3.72, 0], new THREE.MeshBasicMaterial({ color: COLORS.cyan }), { castShadow: false, receiveShadow: false });
+  beacon.userData.baseY = beacon.position.y;
+  const label = createWorldLabel('GATE  ·  E');
+  if (label) {
+    label.position.set(0, 4.25, 0);
+    root.add(label);
+  }
+  root.userData.portal = portal;
+  root.userData.beacon = beacon;
+  root.userData.label = label;
+  root.userData.open = false;
+  return root;
+}
+
+function createPickupGuide(root, position, index) {
+  const glow = new THREE.MeshBasicMaterial({ color: COLORS.cyan, transparent: true, opacity: 0.78 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.025, 8, 32), glow);
+  ring.name = 'ember-seal-' + (index + 1) + '-ground-marker';
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.025 - position[1];
+  root.add(ring);
+  const beacon = addCylinder(root, 0.045, 0.42, [0, 0.25 - position[1], 0], glow, { castShadow: false, receiveShadow: false, segments: 12 });
+  beacon.name = 'ember-seal-' + (index + 1) + '-beacon';
+  const label = createWorldLabel('SEAL ' + (index + 1), '#ffc857');
+  if (label) {
+    label.position.set(0, 1.0 - position[1], 0);
+    label.scale.multiplyScalar(0.62);
+    root.add(label);
+  }
+  return { ring, beacon, label };
+}
+
 function makeDebugFallback(kind, id) {
   const root = new THREE.Group();
   root.name = `${id}-explicit-debug-fallback`;
@@ -267,9 +375,9 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
     enemy: [0.2, 0, -0.2],
     altar: [4.8, 0, -2.8],
     gate: [6.8, 0, -4.3],
-    seal1: [-3.9, 0.55, 2.5],
-    seal2: [-0.7, 0.55, -1.9],
-    seal3: [2.5, 0.55, 2.8],
+    seal1: [-3.9, 0.05, 2.5],
+    seal2: [-0.7, 0.05, -1.9],
+    seal3: [2.5, 0.05, 2.8],
   };
   const points = { ...defaultPositions, ...(sceneConfig.spawn_points ?? {}) };
   const heroSpawn = asPosition(points.hero, placementFor(heroAsset, { position: defaultPositions.hero }).position);
@@ -277,6 +385,9 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
   const altarPosition = asPosition(points.altar, placementFor(altarAsset, { position: defaultPositions.altar }).position);
   const gatePosition = asPosition(points.gate, defaultPositions.gate);
   const sealPositions = [asPosition(points.seal1, defaultPositions.seal1), asPosition(points.seal2, defaultPositions.seal2), asPosition(points.seal3, defaultPositions.seal3)];
+  const walkableRegions = Array.isArray(sceneConfig.walkable_regions)
+    ? sceneConfig.walkable_regions
+    : (sceneConfig.walkable_regions === null ? null : DEFAULT_WALKABLE_REGIONS);
   const backdropUri = sceneConfig.backdrop?.uri;
   const state = { x: heroSpawn[0], z: heroSpawn[2], speed: 3.15, animation: 'idle', loadedClips: 0, textureRefs: 0, lod: null, lastQa: null, fallbackCount: 0, loadedAssetCount: 0, loadedDistinctAssetCount: 0, backdropReady: !backdropUri, fps: 0 };
   const scene = new THREE.Scene();
@@ -291,6 +402,7 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
   const renderer = rendererResult.error ? null : rendererResult;
   if (!renderer) viewport.classList.add('no-webgl');
   setupLights(scene);
+  if (walkableRegions) addWalkableStage(scene, walkableRegions);
   const backdropTask = backdropUri ? new Promise((resolve, reject) => {
     new THREE.TextureLoader().load(backdropUri, (texture) => {
       texture.colorSpace = THREE.SRGBColorSpace;
@@ -329,6 +441,9 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
   gate.name = 'forge-gate-interaction-volume';
   gate.position.fromArray(gatePosition);
   scene.add(gate);
+  const gateGuide = createGateGuide();
+  gateGuide.position.fromArray(gatePosition);
+  scene.add(gateGuide);
 
   const pickups = sealPositions.map((position, index) => {
     const root = new THREE.Group();
@@ -336,8 +451,9 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
     root.position.fromArray(position);
     const fallback = debugFallback ? makeDebugFallback('prop', 'ember-seal') : new THREE.Group();
     root.add(fallback);
+    const guide = createPickupGuide(root, position, index);
     scene.add(root);
-    return { id: `ember-seal-${index + 1}`, assetId: assetIds.seal, kind: 'seal', position, root, fallback, collected: false, baseY: position[1] };
+    return { id: 'ember-seal-' + (index + 1), assetId: assetIds.seal, kind: 'seal', position, root, fallback, guide, collected: false, baseY: position[1] };
   });
 
   const assetRoots = new Map();
@@ -364,6 +480,8 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
   let animationOverride = null;
   let heroController = null;
   let enemyController = null;
+  let heroModel = null;
+  let enemyModel = null;
   const animationControllers = [];
   const lodControllers = [];
   const installedAssetIds = new Set();
@@ -385,6 +503,18 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
     }
   }
 
+  function setGateGuideState(open) {
+    const portal = gateGuide.userData.portal;
+    const beacon = gateGuide.userData.beacon;
+    if (portal) {
+      portal.scale.y = open ? portal.userData.openScaleY : portal.userData.closedScaleY;
+      portal.material.color.setHex(open ? COLORS.green : COLORS.cyan);
+      portal.material.opacity = open ? 0.12 : 0.22;
+    }
+    if (beacon) beacon.material.color.setHex(open ? COLORS.green : COLORS.cyan);
+    gateGuide.userData.open = open;
+  }
+
   function resetMissionItems() {
     pickups.forEach((pickup) => {
       pickup.collected = false;
@@ -393,6 +523,7 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
       pickup.root.rotation.set(0, 0, 0);
     });
     gate.userData.open = false;
+    setGateGuideState(false);
     enemy.visible = true;
     enemy.position.fromArray(enemySpawn);
     altar.rotation.y = 0;
@@ -449,11 +580,17 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
       installedAssetIds.add(asset.id);
       state.loadedDistinctAssetCount = installedAssetIds.size;
       if (asset.id === heroAsset?.id) {
+        heroModel = loaded.model;
+        heroModel.userData.baseY = heroModel.position.y;
         heroController = loaded.animations;
         state.lod = loaded.qa.lod;
         state.lastQa = loaded.qa;
       }
-      if (asset.id === enemyAsset?.id) enemyController = loaded.animations;
+      if (asset.id === enemyAsset?.id) {
+        enemyModel = loaded.model;
+        enemyModel.userData.baseY = enemyModel.position.y;
+        enemyController = loaded.animations;
+      }
       setAssetUpdate(asset.id, { status: loaded.qa.status, label: asset.category === 'creature' ? 'creature GLB active · procedural motion' : 'generated GLB active', details: loaded.qa });
       callbacks.onRuntimeMetrics?.(state);
       return loaded;
@@ -488,6 +625,7 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
   function canMoveTo(x, z) {
     const bounds = sceneConfig.bounds ?? { min_x: -8, max_x: 8, min_z: -6, max_z: 6 };
     if (x < bounds.min_x || x > bounds.max_x || z < bounds.min_z || z > bounds.max_z) return false;
+    if (walkableRegions && !walkableRegions.some((region) => regionContains(region, x, z))) return false;
     return !obstacles.some((obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.radius + 0.4);
   }
 
@@ -510,6 +648,7 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
       mission = result.state;
       if (result.event?.type === 'gate-unlocked') {
         gate.userData.open = true;
+        setGateGuideState(true);
         audio.gate();
       }
       callbacks.onInteraction?.({ message: mission.reason, active: Boolean(result.event), id: 'forge-gate', distance: gateDistance });
@@ -569,18 +708,23 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
     if (distance <= detection) {
       mission.enemyMode = 'chase';
       const speed = GAME_RULES.enemySpeed * delta * (mission.sprinting ? 1.12 : 1);
-      enemy.position.x += (dx / Math.max(distance, 0.001)) * speed;
-      enemy.position.z += (dz / Math.max(distance, 0.001)) * speed;
+      const nextX = enemy.position.x + (dx / Math.max(distance, 0.001)) * speed;
+      const nextZ = enemy.position.z + (dz / Math.max(distance, 0.001)) * speed;
+      if (canMoveTo(nextX, enemy.position.z)) enemy.position.x = nextX;
+      if (canMoveTo(enemy.position.x, nextZ)) enemy.position.z = nextZ;
       enemy.rotation.y = Math.atan2(dx, dz);
     } else {
       mission.enemyMode = 'patrol';
       const targetX = enemySpawn[0] + Math.sin(enemyPatrolTime * 0.44) * 2.2;
       const targetZ = enemySpawn[2] + Math.cos(enemyPatrolTime * 0.31) * 1.5;
-      enemy.position.x += (targetX - enemy.position.x) * delta * 0.85;
-      enemy.position.z += (targetZ - enemy.position.z) * delta * 0.85;
+      const patrolX = enemy.position.x + (targetX - enemy.position.x) * delta * 0.85;
+      const patrolZ = enemy.position.z + (targetZ - enemy.position.z) * delta * 0.85;
+      if (canMoveTo(patrolX, enemy.position.z)) enemy.position.x = patrolX;
+      if (canMoveTo(enemy.position.x, patrolZ)) enemy.position.z = patrolZ;
     }
     if (enemyController?.mixer) enemyController.play(mission.enemyMode === 'chase' ? 'move' : 'idle');
-    enemy.children.at(-1)?.rotation.set(0, 0, Math.sin(enemyPatrolTime * 4.5) * (mission.enemyMode === 'chase' ? 0.04 : 0.08));
+    enemyModel?.rotation.set(0, 0, Math.sin(enemyPatrolTime * 4.5) * (mission.enemyMode === 'chase' ? 0.04 : 0.08));
+    if (enemyModel && !enemyController?.available?.length) enemyModel.position.y = Math.sin(enemyPatrolTime * 4.5) * 0.025;
     if (distance <= GAME_RULES.enemyContactRadius && damageCooldown <= 0) {
       mission = applyEnemyContact(mission);
       damageCooldown = GAME_RULES.damageCooldownSeconds;
@@ -666,6 +810,10 @@ export function createGameScene({ canvas, viewport, manifest, callbacks = {} }) 
       if (canMoveTo(nextX, state.z)) state.x = nextX;
       if (canMoveTo(state.x, nextZ)) state.z = nextZ;
       hero.position.set(state.x, 0, state.z);
+    }
+    if (heroModel) {
+      const motionAmplitude = hasMovement ? 0.012 : 0.006;
+      heroModel.position.y = (heroModel.userData.baseY ?? 0) + Math.sin(clock.elapsedTime * (hasMovement ? 10 : 3)) * motionAmplitude;
     }
     advanceMission(delta);
     if (animationOverride) {

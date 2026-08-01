@@ -9,7 +9,7 @@ Hunyuan3Dの処理済みassetを、同じcanonical `asset_manifest`からThree.j
 - `schemas/`: Asset Generationが管理するcanonical schemaのconsumer snapshot
 - `scripts/test_all.sh`: engine非依存test、Three.js build、Unity静的test
 
-Three.jsの縦切りは小規模action-adventure「Echoes of the Last Forge」です。公開MCP packのrigged Nyra、Ash Sentinel、Last Forge environment、Forge Heart altar、Ember Sealを読み込み、3個のseal収集、戦闘、dodge/stamina、gate解錠、forge点火、timer、勝敗、再起動を持ちます。MCP reference画像をhash検証付きworld backdrop、生成GLBを立体arenaとして使い、manifestの`mesh.lods`を`THREE.LOD`へ渡します。
+Three.jsの縦切りは小規模action-adventure「Echoes of the Last Forge」です。公開MCP packのrigged Nyra、Ash Sentinel、Last Forge environment、Forge Heart altar、Ember Sealを読み込み、発光エッジ付きのプレイ床、`SEAL 1..3` waypoint、正立した`GATE · E`、3個のseal収集、戦闘、dodge/stamina、gate解錠、forge点火、timer、勝敗、再起動を持ちます。MCP reference画像をhash検証付きworld backdrop、生成GLBを立体arenaとして使い、manifestの`mesh.lods`を`THREE.LOD`へ渡します。humanoid loaderはhead/foot boneの上下も検査し、反転GLBを表示前に補正します。
 
 ## セットアップと検証
 

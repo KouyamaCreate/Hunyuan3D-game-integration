@@ -37,6 +37,13 @@ workspaceの `echoes-last-forge` world spec、`concepts/world-key-art.png`、`co
 - `won`/`lost`後のRestartはplayer、seal instance、敵、gate、altar、HP、stamina、score、timerを初期化して`playing`へ戻す。
 - HUDにはphase、objective、score、timer、seal count、HP、stamina、Sentinel mode/HP、gate、heart、QA、draw calls、triangles、loaded clipsを表示する。
 
+## Navigation / orientation
+
+- `scene.spawn_points.gate`とgate asset placementは同一座標で、表示されたゲートと`E`のinteraction volumeを一致させる。
+- `scene.walkable_regions`が指定されたpackでは、その矩形の外へのplayer/enemy移動を拒否し、同じ領域を可視の発光エッジ付きプレイ床として描画する。
+- sealには`SEAL 1..3` waypoint、gateには正立した`GATE · E` waypointを表示する。HUD route markerはseal、Sentinel、gate、forge heartの順に現在目的を示す。
+- canonical座標はmeter / forward `-Z` / up `+Y`。humanoid loaderはhead/foot boneの上下関係を検査し、反転GLBだけを一度補正してからgroundingする。結果はasset QAの`orientation`へ記録する。
+
 ## Runtime import
 
 1. Load game_index.json; the URL query ?pack=/served/path/game_index.json selects another served index.
@@ -49,6 +56,7 @@ workspaceの `echoes-last-forge` world spec、`concepts/world-key-art.png`、`co
 ### LOD / collision / performance
 
 - `mesh.lods`の`LOD0`/`LOD1`/`LOD2`を1つの`THREE.LOD`へmappingする。metadataがない場合はnode名推定、mapping不能時はoriginal scene保持とQA warning。
+- manifestがstatic `processed_asset`のLOD情報を持ちながら実際の表示artifactが`rigged_asset`の場合、そのLOD情報をruntimeへ持ち込まない。artifactのnodeと一致するLODだけをQA対象にする。
 - `consumer_overrides.colliders`、manifest colliders、scene collidersは不可視collision dataとして使う。environment GLBの可視meshをcollision代わりに複製しない。
 - renderer pixel ratioは最大1.5、shadow mapは1024、runtime inspectorでdraw calls/triangles/FPSを観測する。目標はこのMacで30 FPS以上。
 

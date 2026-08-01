@@ -153,10 +153,16 @@ export function normalizeAssetManifest(manifest, indexEntry = {}, manifestUrl = 
   const meshArtifact = manifest.artifacts?.find((artifact) => artifact.id === preferredMeshId)
     ?? manifest.artifacts?.find((artifact) => artifact.role === 'rigged_glb')
     ?? manifest.artifacts?.find((artifact) => artifact.kind === 'mesh' || artifact.role === 'render_mesh');
+  const runtimeMesh = manifest.mesh && (!preferredMeshId || manifest.mesh.artifact_id === preferredMeshId)
+    ? manifest.mesh
+    : manifest.mesh
+      ? { ...manifest.mesh, lods: [] }
+      : manifest.mesh;
   const artifactUri = meshArtifact?.path ? resolveAssetArtifactUrl(meshArtifact.path, manifestUrl) : null;
   const kind = indexEntry.kind ?? (indexEntry.role === 'room' ? 'room' : indexEntry.role === 'enemy' || manifest.category === 'creature' ? 'enemy' : manifest.category);
   return {
     ...manifest,
+    mesh: runtimeMesh,
     id: manifest.asset_id,
     label: override.label ?? indexEntry.label ?? manifest.asset_id,
     kind,

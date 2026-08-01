@@ -146,12 +146,88 @@ export function createAnimationController(model, clips = [], contract = ANIMATIO
   };
 }
 
+function probeAnimationMotion(model, clips) {
+  const meshes = [];
+  model.traverse((node) => {
+    if (node.isSkinnedMesh && node.geometry?.attributes?.position) meshes.push(node);
+  });
+  const clip = selectClip(clips, 'move') ?? clips[0];
+  if (meshes.length === 0 || !clip) return { status: 'unavailable', maxDisplacement: 0 };
+
+  model.updateMatrixWorld(true);
+  const samples = [];
+  for (const mesh of meshes) {
+    const step = Math.max(1, Math.floor(mesh.geometry.attributes.position.count / 32));
+    for (let index = 0; index < mesh.geometry.attributes.position.count; index += step) {
+      const rest = new THREE.Vector3();
+      mesh.getVertexPosition(index, rest);
+      samples.push({ mesh, index, rest });
+    }
+  }
+  const boneState = [];
+  model.traverse((node) => {
+    if (node.isBone) boneState.push({ node, position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone() });
+  });
+  const mixer = new THREE.AnimationMixer(model);
+  mixer.clipAction(clip).play();
+  mixer.update(Math.min(Math.max(clip.duration * 0.5, 0.05), 0.5));
+  model.updateMatrixWorld(true);
+  let maxDisplacement = 0;
+  for (const sample of samples) {
+    const animated = new THREE.Vector3();
+    sample.mesh.getVertexPosition(sample.index, animated);
+    maxDisplacement = Math.max(maxDisplacement, animated.distanceTo(sample.rest));
+  }
+  mixer.stopAllAction();
+  mixer.uncacheRoot(model);
+  for (const state of boneState) {
+    state.node.position.copy(state.position);
+    state.node.quaternion.copy(state.quaternion);
+    state.node.scale.copy(state.scale);
+  }
+  model.updateMatrixWorld(true);
+  return { status: maxDisplacement > 0.0001 ? 'pass' : 'error', clip: clip.name, maxDisplacement };
+}
+
+function groundModel(model) {
+  const adjusted = new THREE.Box3().setFromObject(model);
+  if (Number.isFinite(adjusted.min.y)) model.position.y -= adjusted.min.y;
+}
+
+function findBone(model, pattern) {
+  let match = null;
+  model.traverse((node) => {
+    if (!match && node.isBone && pattern.test(node.name ?? '')) match = node;
+  });
+  return match;
+}
+
+export function correctHumanoidOrientation(model) {
+  const head = findBone(model, /head/i);
+  const feet = [];
+  model.traverse((node) => {
+    if (node.isBone && /(?:foot|toe)/i.test(node.name ?? '')) feet.push(node);
+  });
+  if (!head || feet.length === 0) return { status: 'unavailable', corrected: false };
+
+  model.updateMatrixWorld(true);
+  const headY = head.getWorldPosition(new THREE.Vector3()).y;
+  const feetY = feet.reduce((total, bone) => total + bone.getWorldPosition(new THREE.Vector3()).y, 0) / feet.length;
+  if (headY >= feetY) return { status: 'pass', corrected: false, headY, feetY };
+
+  model.rotation.x += Math.PI;
+  model.updateMatrixWorld(true);
+  return { status: 'corrected', corrected: true, headY, feetY };
+}
+
 function normalizeModel(model, displayHeight) {
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
   if (displayHeight && size.y > 0) model.scale.multiplyScalar(displayHeight / size.y);
-  const adjusted = new THREE.Box3().setFromObject(model);
-  if (Number.isFinite(adjusted.min.y)) model.position.y -= adjusted.min.y;
+  groundModel(model);
+  const orientation = correctHumanoidOrientation(model);
+  if (orientation.corrected) groundModel(model);
+  return orientation;
 }
 
 export async function loadAssetModel({
@@ -176,7 +252,7 @@ export async function loadAssetModel({
     }
   });
   stabilizeVisualMaterials(model, asset);
-  normalizeModel(model, asset.consumerOverrides?.display_height);
+  const orientation = normalizeModel(model, asset.consumerOverrides?.display_height);
   const placement = placementFor(asset);
   model.position.fromArray(placement.position);
   model.rotation.fromArray(placement.rotation);
@@ -185,6 +261,7 @@ export async function loadAssetModel({
   for (const controller of lod?.lods ?? []) controller.update(camera);
   const isHumanoid = asset.category === 'character' || asset.gameRole === 'player';
   const animationContract = isHumanoid ? ANIMATION_CONTRACT : {};
+  const animationMotion = isHumanoid ? probeAnimationMotion(model, gltf.animations) : null;
   const qa = inspectThreeModel(model, THREE, {
     ...asset.expected,
     animationCount: gltf.animations.length,
@@ -194,6 +271,7 @@ export async function loadAssetModel({
   const missingRequired = required.filter((name) => !gltf.animations.some((clip) => clip.name.toLowerCase() === name.toLowerCase()));
   const warnings = [...qa.warnings, ...(lod?.warnings ?? [])];
   if (missingRequired.length) warnings.push(`Missing required humanoid animation clips: ${missingRequired.join(', ')}.`);
+  if (isHumanoid && animationMotion?.status === 'error') warnings.push(`Humanoid animation clip ${animationMotion.clip ?? 'unknown'} did not deform any sampled vertices.`);
   return {
     model,
     gltf,
@@ -211,7 +289,9 @@ export async function loadAssetModel({
         missing: animations.missing,
         missingRequired,
       },
+      animationMotion,
       creatureMotion: !isHumanoid && asset.gameRole === 'enemy' ? 'whole_body_procedural' : null,
+      orientation,
     },
   };
 }

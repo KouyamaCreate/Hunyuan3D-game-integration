@@ -1,3 +1,19 @@
+## 2026-08-01 navigation、waypoint、humanoid orientation hardening
+
+### 変更
+
+- official real packのgate配置をlogical interaction位置へ揃えた。
+- `walkable_regions`を追加し、プレイ床の外へのplayer/enemy移動を止める可視プレイ台を実装した。
+- sealの地面マーカー・ラベル、正立gate guide、HUD route markerを追加した。
+- Three.js loaderにhead/foot bone検査と反転humanoidの一度だけのroot補正を追加した。
+- rigged artifactへ切り替えたcharacterにstatic processed artifactのLOD metadataを誤適用しないようにした。
+- real-pack E2Eへgate座標、walkable region、route marker、床端の移動制限を追加した。
+
+### 検証
+
+- 実MCP packのNyraでY-up、grounded、22 bones、7 clips、スキニング変形を確認した。
+- `npm test`、Vite build、real-pack Playwright E2Eを再実行する。
+
 ## 2026-08-01 runtime helper可視化修正
 
 ### 変更

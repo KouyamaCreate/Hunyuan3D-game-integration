@@ -34,6 +34,7 @@ test.describe('official real MCP asset pack', () => {
       heroQa: window.__HUNYUAN3D_GAME__?.runtime?.lastQa,
       backdropReady: window.__HUNYUAN3D_GAME__?.runtime?.backdropReady,
       backdrop: window.__HUNYUAN3D_GAME__?.gameIndex?.scene?.backdrop,
+      scene: window.__HUNYUAN3D_GAME__?.gameIndex?.scene,
     }));
     expect(runtime.loaded).toBe(11);
     expect(runtime.distinctLoaded).toBe(9);
@@ -49,14 +50,22 @@ test.describe('official real MCP asset pack', () => {
     expect(runtime.heroQa.counts.bones).toBeGreaterThanOrEqual(22);
     expect(runtime.heroQa.counts.animations).toBe(7);
     expect(runtime.heroQa.animationContract.missingRequired).toEqual([]);
+    expect(runtime.heroQa.orientation.status).toBe('pass');
+    expect(runtime.heroQa.orientation.corrected).toBe(false);
+    expect(runtime.heroQa.animationMotion.status).toBe('pass');
+    expect(runtime.heroQa.animationMotion.maxDisplacement).toBeGreaterThan(0.0001);
     expect(runtime.backdropReady).toBe(true);
     expect(runtime.backdrop.role).toBe('mcp_environment_reference');
     expect(runtime.backdrop.uri).toContain('/generated-pack/assets/last-forge-chamber/01_reference/output/image.png');
     expect(runtime.backdrop.provenance.entrypoint).toBe('mcp_stdio');
+    expect(runtime.scene.spawn_points.gate).toEqual([3.7, 0, -2.7]);
+    expect(runtime.scene.walkable_regions).toHaveLength(3);
+    expect(runtime.scene.walkable_regions.map((region) => region.id)).toEqual(['west-platform', 'forge-approach', 'south-bridge']);
     await expect(page.getByTestId('qa-error-count')).toHaveText('0');
 
     await page.getByTestId('start-button').click();
     await expect(page.getByTestId('game-phase')).toHaveText('PLAYING');
+    await expect(page.getByTestId('gate-route')).toHaveText('EMBER SEALS · CYAN MARKERS');
     await mkdir(SCREENSHOT_DIR, { recursive: true });
     await page.waitForTimeout(1000);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'echoes-last-forge-real-pack-playing.png'), fullPage: true });
@@ -66,6 +75,12 @@ test.describe('official real MCP asset pack', () => {
     await page.keyboard.up('w');
     await expect.poll(() => page.getByTestId('player-position').textContent()).not.toBe(before);
     await expect(page.getByTestId('animation-state')).toHaveText(/idle|move|run/);
+
+    await page.keyboard.down('a');
+    await page.waitForTimeout(1_500);
+    await page.keyboard.up('a');
+    const blockedPosition = await page.getByTestId('player-position').textContent();
+    expect(Number(blockedPosition.match(/x (-?\d+\.\d+)/)?.[1])).toBeGreaterThanOrEqual(-3.81);
 
     await page.evaluate(() => {
       const game = window.__HUNYUAN3D_GAME__.game;
